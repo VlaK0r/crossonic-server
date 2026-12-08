@@ -11,6 +11,7 @@ type Tx interface {
 	Artist() ArtistRepository
 	Genre() GenreRepository
 	Playlist() PlaylistRepository
+	Queue() QueueRepository
 	InternetRadioStation() InternetRadioStationRepository
 	MusicFolder() MusicFolderRepository
 }

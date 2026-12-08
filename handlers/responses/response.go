@@ -71,6 +71,8 @@ type Response struct {
 	AppearsOn          *AppearsOn          `xml:"appearsOn,omitempty" json:"appearsOn,omitempty"`
 	Songs              *Songs              `xml:"songs,omitempty" json:"songs,omitempty"`
 	AlbumVersions      *AlbumVersions      `xml:"albumVersions,omitempty" json:"albumVersions,omitempty"`
+	Queues             *Queues             `xml:"queues,omitempty" json:"queues,omitempty"`
+	Queue              *QueueResponse      `xml:"queue,omitempty" json:"queue,omitempty"`
 }
 
 func New() Response {
