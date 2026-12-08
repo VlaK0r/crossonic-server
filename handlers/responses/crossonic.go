@@ -1,5 +1,7 @@
 package responses
 
+import "time"
+
 type ListenBrainzConfig struct {
 	ListenBrainzUsername *string `xml:"listenBrainzUsername,attr" json:"listenBrainzUsername"`
 	SyncFeedback         *bool   `xml:"syncFeedback,attr" json:"syncFeedback"`
