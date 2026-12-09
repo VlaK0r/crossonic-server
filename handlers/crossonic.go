@@ -15,4 +15,8 @@ func (h *Handler) registerCrossonicRoutes(r chi.Router) {
 	registerRoute(r, "/getAppearsOn", h.handleGetAppearsOn)
 	registerRoute(r, "/getSongs", h.handleGetSongs)
 	registerRoute(r, "/getAlternateAlbumVersions", h.handleGetAlternateAlbumVersions)
+	registerRoute(r, "/getQueues", h.handleGetQueues)
+	registerRoute(r, "/getQueue", h.handleGetQueue)
+	registerRoute(r, "/saveQueue", h.handleSaveQueue)
+	registerRoute(r, "/deleteQueue", h.handleDeleteQueue)
 }

@@ -1,5 +1,7 @@
 package responses
 
+import "time"
+
 type ListenBrainzConfig struct {
 	ListenBrainzUsername *string `xml:"listenBrainzUsername,attr" json:"listenBrainzUsername"`
 	SyncFeedback         *bool   `xml:"syncFeedback,attr" json:"syncFeedback"`
@@ -32,4 +34,19 @@ type AlbumVersions struct {
 
 type Songs struct {
 	Songs []*Song `xml:"song" json:"song"`
+}
+
+type QueueResponse struct {
+	ID           string    `xml:"id,attr" json:"id"`
+	Name         string    `xml:"name,attr" json:"name"`
+	TrackCount   int       `xml:"trackCount,attr" json:"trackCount"`
+	CurrentIndex int       `xml:"currentIndex,attr" json:"currentIndex"`
+	Loop         bool      `xml:"loop,attr" json:"loop"`
+	Revision     int64     `xml:"revision,attr" json:"revision"`
+	Updated      time.Time `xml:"updated,attr" json:"updated"`
+	Song         []*Song   `xml:"song,omitempty" json:"song,omitempty"`
+}
+
+type Queues struct {
+	Queue []*QueueResponse `xml:"queue" json:"queue"`
 }

@@ -15,6 +15,7 @@ type DB struct {
 	ArtistRepository               ArtistRepository
 	GenreRepository                GenreRepository
 	PlaylistRepository             PlaylistRepository
+	QueueRepository                QueueRepository
 	InternetRadioStationRepository InternetRadioStationRepository
 	MusicFolderRepository          MusicFolderRepository
 
@@ -55,6 +56,10 @@ func (d *DB) Genre() repos.GenreRepository {
 
 func (d *DB) Playlist() repos.PlaylistRepository {
 	return d.PlaylistRepository
+}
+
+func (d *DB) Queue() repos.QueueRepository {
+	return d.QueueRepository
 }
 
 func (d *DB) InternetRadioStation() repos.InternetRadioStationRepository {

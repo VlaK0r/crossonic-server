@@ -15,7 +15,7 @@ import (
 var (
 	ServerName      = "crossonic-server"
 	Version         = "dev"
-	ProtocolVersion = "0.4.0"
+	ProtocolVersion = "0.5.0"
 )
 
 //go:embed all:repos/migrations

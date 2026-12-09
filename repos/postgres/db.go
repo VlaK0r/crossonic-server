@@ -180,6 +180,19 @@ func (d *DB) Playlist() repos.PlaylistRepository {
 	}
 }
 
+func (d *DB) Queue() repos.QueueRepository {
+	exec := executer(d.db)
+	if d.tx != nil {
+		exec = d.tx
+	}
+	return queueRepository{
+		db: exec,
+		tx: newTransactionFn(d, func(tx executer) queueRepository {
+			return queueRepository{db: tx}
+		}),
+	}
+}
+
 func (d *DB) InternetRadioStation() repos.InternetRadioStationRepository {
 	exec := executer(d.db)
 	if d.tx != nil {
