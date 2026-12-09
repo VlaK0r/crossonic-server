@@ -1,0 +1,30 @@
+name: Integration Validation
+
+on:
+  push:
+    branches:
+      - integration/queue-sync
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install taglib
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtag-dev pkg-config
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test ./...
