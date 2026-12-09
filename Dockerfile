@@ -1,4 +1,4 @@
-# docker buildx build --platform linux/arm64,linux/amd64 --tag ghcr.io/juho05/crossonic-server:latest --push .
+# docker buildx build --platform linux/arm64,linux/amd64 --tag ghcr.io/vlakor/crossonic-server:latest --push .
 FROM golang:alpine3.23 AS builder
 
 RUN apk add -U --no-cache \
@@ -18,7 +18,7 @@ RUN go build -ldflags "-X github.com/juho05/crossonic-server.Version=$VERSION" -
 RUN go build -ldflags "-X github.com/juho05/crossonic-server.Version=$VERSION" -o crossonic-admin ./cmd/admin
 
 FROM alpine:3.23
-LABEL org.opencontainers.image.source=https://github.com/juho05/crossonic-server
+LABEL org.opencontainers.image.source=https://github.com/VlaK0r/crossonic-server
 RUN apk add -U --no-cache \
     ffmpeg \
     ca-certificates \
