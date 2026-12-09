@@ -60,8 +60,8 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/vlakor/crossonic-server:latest
-            ghcr.io/vlakor/crossonic-server:${{ github.ref_name }}
+            ghcr.io/vlak0r/crossonic-server:latest
+            ghcr.io/vlak0r/crossonic-server:${{ github.ref_name }}
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
