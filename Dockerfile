@@ -1,4 +1,4 @@
-# docker buildx build --platform linux/arm64,linux/amd64 --tag ghcr.io/vlakor/crossonic-server:latest --push .
+# docker buildx build --platform linux/arm64,linux/amd64 --tag ghcr.io/vlak0r/crossonic-server:latest --push .
 FROM golang:alpine3.23 AS builder
 
 RUN apk add -U --no-cache \
