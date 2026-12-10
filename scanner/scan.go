@@ -174,7 +174,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	saveSongsDone := make(chan error, 1)
 	log.Tracef("starting save songs loop with batch size %d...", songQueueBatchSize)
 	go func() {
-		err := s.runSaveSongsLoop(ctx)
+		err := s.runSaveSongsLoop(ctx, cancelCtx)
 		saveSongsDone <- err
 		if err != nil {
 			log.Errorf("scan: run save songs loop: %s", err)
@@ -185,7 +185,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	setAlbumCovers := make(chan error, 1)
 	log.Tracef("starting set album covers loop with %d workers...", setAlbumCoversWorkerCount)
 	go func() {
-		err := s.runSetAlbumCoverLoop(ctx)
+		err := s.runSetAlbumCoverLoop(ctx, cancelCtx)
 		setAlbumCovers <- err
 		if err != nil {
 			log.Errorf("scan: set album covers loop: %s", err)
@@ -195,6 +195,9 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 
 	log.Tracef("scanning media dir with %d workers...", maxParallelDirs)
 	scanErr := s.scanMediaDirs(ctx)
+	if scanErr != nil {
+		cancelCtx()
+	}
 	if !s.songQueueClosed {
 		close(s.songQueue)
 		s.songQueueClosed = true
