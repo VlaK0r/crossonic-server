@@ -40,11 +40,29 @@ Follow the [installation guide](https://crossonic.org/server/install).
 TheAudioDB's free API key is used by default. Override it with `THEAUDIODB_API_KEY` when needed. The free API is limited to 30 requests per minute.
 
 
-### Refresh artist covers
+### Automatic artist cover refresh
 
-The admin CLI can fetch artist images from TheAudioDB again, including for artists
-whose cover already exists. The command performs a dry run unless `--apply` is
-specified:
+Automatic TheAudioDB artist cover synchronization is enabled by default. It starts
+after the initial library scan, checks existing and new artists in the background,
+and revisits each artist approximately every 30 days. It does not block server
+startup or music playback.
+
+On the first run, artists with no local image matching `ARTIST_IMAGE_PRIORITY`
+are looked up in TheAudioDB. When a matching image is available, it replaces the
+currently stored artist cover, including legacy covers that may be placeholders.
+The previous cover is preserved as the first rollback copy at
+`DATA_DIR/covers/.backups/theaudiodb/<artist-id>.original`. Local artist images
+such as `artist.*` are never replaced. Artists without a TheAudioDB image keep
+their existing cover.
+
+New artists are picked up by the daily background scan. API requests are paced
+centrally by the server to stay below TheAudioDB's free API rate limit. Refresh
+state is stored in `DATA_DIR/covers/.theaudiodb-refresh`, so a restart resumes an
+unfinished first pass rather than repeatedly downloading completed artists.
+
+Set `THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS=false` to disable background
+synchronization. The admin CLI can still be used to manually refresh an artist
+or the full library; it performs a dry run unless `--apply` is specified:
 
 ```sh
 crossonic-admin refresh-artist-covers --artist "Michael Stern"
@@ -52,13 +70,6 @@ crossonic-admin refresh-artist-covers --artist "Michael Stern" --apply
 crossonic-admin refresh-artist-covers --all
 crossonic-admin refresh-artist-covers --all --apply
 ```
-
-Files matching `ARTIST_IMAGE_PRIORITY` in the configured music directories are
-treated as local overrides and are never replaced. Existing server-side artist
-covers are backed up under `DATA_DIR/covers/.backups/theaudiodb` before replacement.
-Artists without a usable image in TheAudioDB keep their current cover. Batch
-lookups are deliberately throttled to stay below the free API request limit.
-After applying updates, restart the server so its in-memory cover cache is reloaded.
 
 ## Documentation
 
