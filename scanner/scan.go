@@ -299,7 +299,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	if err != nil {
 		return fmt.Errorf("commit tx: %w", err)
 	}
-	log.Infof("Scanned %d files in %s.", s.counter.Load(), time.Since(s.scanStart).Round(time.Millisecond))
+	log.Infof("Scanned %d files in %s.", s.counter.Load(), time.Since(s.ScanStart()).Round(time.Millisecond))
 	return nil
 }
 
