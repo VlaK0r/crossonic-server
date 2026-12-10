@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,7 +18,7 @@ import (
 	"github.com/juho05/crossonic-server"
 	"github.com/juho05/crossonic-server/cache"
 	"github.com/juho05/crossonic-server/handlers/responses"
-	"github.com/juho05/crossonic-server/lastfm"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/log"
 )
@@ -352,29 +353,56 @@ func (h *Handler) handleGetCoverArt(w http.ResponseWriter, r *http.Request) {
 
 	fileFS := os.DirFS(coverDir)
 	file, err := fileFS.Open(id)
+	if err == nil {
+		stat, statErr := file.Stat()
+		if statErr != nil {
+			file.Close()
+			respondErr(w, q.Format(), fmt.Errorf("get cover art: stat %s: %w", id, statErr))
+			return
+		}
+		if stat.Size() == 0 {
+			// Older versions used empty files as negative Last.fm cache entries.
+			// Remove them once so the new provider gets a chance to find an image.
+			file.Close()
+			_ = os.Remove(filepath.Join(coverDir, id))
+			err = fs.ErrNotExist
+		}
+	}
+
 	if errors.Is(err, fs.ErrNotExist) {
-		if h.LastFM == nil {
+		if !crossonic.IsIDType(id, crossonic.IDTypeArtist) || h.TheAudioDB == nil {
 			respondNotFoundErr(w, q.Format(), "")
 			return
 		}
-		err = h.loadArtistCoverFromLastFMByID(r.Context(), id, q.User())
+
+		notFoundMarker := filepath.Join(coverDir, ".theaudiodb-not-found", id)
+		if hasRecentNotFoundMarker(notFoundMarker) {
+			respondNotFoundErr(w, q.Format(), "")
+			return
+		}
+		_ = os.Remove(notFoundMarker)
+
+		err = h.loadArtistCoverFromTheAudioDBByID(r.Context(), id, q.User())
 		if errors.Is(err, repos.ErrNotFound) {
 			respondNotFoundErr(w, q.Format(), "")
 			return
 		}
-		if errors.Is(err, lastfm.ErrNotFound) {
-			file, err := os.Create(filepath.Join(coverDir, id))
-			if err != nil {
-				respondErr(w, q.Format(), fmt.Errorf("get cover art: create placeholder for %s: %w", id, err))
-				return
+		if errors.Is(err, theaudiodb.ErrNotFound) {
+			if markerErr := os.MkdirAll(filepath.Dir(notFoundMarker), 0755); markerErr == nil {
+				markerErr = os.WriteFile(notFoundMarker, []byte("not found"), 0644)
 			}
-			file.Close()
+			if markerErr != nil {
+				log.Errorf("get cover art: save TheAudioDB negative cache for %s: %s", id, markerErr)
+			}
 			respondNotFoundErr(w, q.Format(), "")
 			return
 		}
-		if err == nil {
-			file, err = fileFS.Open(id)
+		if err != nil {
+			respondErr(w, q.Format(), fmt.Errorf("get cover art: load artist cover from TheAudioDB: %w", err))
+			return
 		}
+		_ = os.Remove(notFoundMarker)
+		file, err = fileFS.Open(id)
 	}
 	if err != nil {
 		respondErr(w, q.Format(), fmt.Errorf("get cover art: open %s: %w", id, err))
@@ -449,43 +477,61 @@ func (h *Handler) handleGetCoverArt(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, cacheReader)
 }
 
-func (h *Handler) loadArtistCoverFromLastFMByID(ctx context.Context, id, user string) error {
+const keepTheAudioDBNotFoundFor = 30 * 24 * time.Hour
+
+func hasRecentNotFoundMarker(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if time.Since(info.ModTime()) < keepTheAudioDBNotFoundFor {
+		return true
+	}
+	_ = os.Remove(path)
+	return false
+}
+
+func (h *Handler) loadArtistCoverFromTheAudioDBByID(ctx context.Context, id, user string) error {
 	artist, err := h.DB.Artist().FindByID(ctx, id, user, repos.IncludeArtistInfoBare())
 	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: %w", err)
+		return fmt.Errorf("load artist cover from TheAudioDB: find artist: %w", err)
 	}
-	info, err := h.LastFM.GetArtistInfo(ctx, artist.Name, artist.MusicBrainzID)
+
+	info, err := h.TheAudioDB.GetArtist(ctx, artist.Name, artist.MusicBrainzID)
 	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: %w", err)
+		return fmt.Errorf("load artist cover from TheAudioDB: get artist: %w", err)
 	}
-	imageURL, err := h.LastFM.GetArtistImageURL(*info.URL)
-	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: %w", err)
-	}
+	imageURL := info.ImageURL()
 	if imageURL == "" {
-		return lastfm.ErrNotFound
+		return theaudiodb.ErrNotFound
 	}
-	res, err := http.Get(imageURL)
+
+	data, err := h.TheAudioDB.DownloadImage(ctx, imageURL)
 	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: download image: %w", err)
+		return fmt.Errorf("load artist cover from TheAudioDB: download image: %w", err)
 	}
-	defer res.Body.Close()
-	img, err := imaging.Decode(res.Body, imaging.AutoOrientation(true))
+	img, err := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
 	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: decode image: %w", err)
+		return fmt.Errorf("load artist cover from TheAudioDB: decode image: %w", err)
 	}
 	if img.Bounds().Dx() != img.Bounds().Dy() {
 		size := min(img.Bounds().Dx(), img.Bounds().Dy())
 		img = imaging.CropCenter(img, size, size)
 	}
-	file, err := os.Create(filepath.Join(h.Config.DataDir, "covers", id))
+
+	path := filepath.Join(h.Config.DataDir, "covers", id)
+	file, err := os.Create(path)
 	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: create file: %w", err)
+		return fmt.Errorf("load artist cover from TheAudioDB: create file: %w", err)
 	}
-	defer file.Close()
-	err = imaging.Encode(file, img, imaging.JPEG)
-	if err != nil {
-		return fmt.Errorf("load artist cover from last fm by id: encode image: %w", err)
+	if err := imaging.Encode(file, img, imaging.JPEG); err != nil {
+		file.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("load artist cover from TheAudioDB: encode image: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("load artist cover from TheAudioDB: close image file: %w", err)
 	}
 	return nil
 }
