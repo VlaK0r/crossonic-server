@@ -268,10 +268,10 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Data cached by the old Last.fm provider must be refreshed once.
-		if info.LastFMURL != nil {
-			info.Updated = nil
-		}
-		if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
+	if info.LastFMURL != nil {
+		info.Updated = nil
+	}
+	if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
 		info.Updated = nil
 	}
 
