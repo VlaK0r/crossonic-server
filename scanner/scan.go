@@ -40,8 +40,8 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	if !s.lock.TryLock() {
 		return ErrAlreadyScanning
 	}
-	s.scanning = true
-	s.fullScan = fullScan
+	s.scanning.Store(true)
+	s.setFullScan(fullScan)
 	defer s.lock.Unlock()
 	defer func() {
 		if !s.songQueueClosed && s.songQueue != nil {
@@ -52,12 +52,12 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 			s.setAlbumCoverClosed = true
 			close(s.setAlbumCover)
 		}
-		s.scanning = false
+		s.scanning.Store(false)
 		s.albums = nil
 		s.artists = nil
 	}()
 
-	s.scanStart = time.Now()
+	s.scanStart.Store(time.Now().UnixNano())
 	previousCount := s.counter.Load()
 	defer func() {
 		if err != nil {
@@ -91,7 +91,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 		return fmt.Errorf("get last scan: %w", err)
 	}
 	if errors.Is(err, repos.ErrNotFound) {
-		s.fullScan = true
+		s.setFullScan(true)
 		s.firstScan = true
 		log.Infof("No last scan time found: enabling full scan and marking as first scan")
 	} else {
@@ -111,7 +111,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	}
 	if musicDirConfigChanged {
 		log.Tracef("music dir config changed, requesting full-scan")
-		s.fullScan = true
+		s.setFullScan(true)
 	}
 
 	if !s.fullScan {
@@ -119,7 +119,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 		if err != nil {
 			return fmt.Errorf("check if full scan is needed: %w", err)
 		}
-		s.fullScan = needsFullScan
+		s.setFullScan(needsFullScan)
 	}
 	err = s.tx.System().ResetNeedsFullScan(ctx)
 	if err != nil {
