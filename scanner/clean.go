@@ -19,7 +19,7 @@ func (s *Scanner) deleteOrphaned(ctx context.Context) error {
 	}
 
 	if s.fullScan {
-		err := s.tx.Song().DeleteLastUpdatedBefore(ctx, s.ScanStart())
+		err := s.tx.Song().DeleteLastUpdatedBefore(ctx, s.scanStart)
 		if err != nil {
 			return fmt.Errorf("delete orphaned songs (by last updated): %w", err)
 		}
@@ -63,7 +63,7 @@ func (s *Scanner) deleteSongAndAlbumsWithoutMusicFolderID(ctx context.Context) e
 }
 
 func (s *Scanner) cleanAlbums(ctx context.Context) error {
-	ids, err := s.tx.Album().FindAlbumIDsToMigrate(ctx, s.ScanStart())
+	ids, err := s.tx.Album().FindAlbumIDsToMigrate(ctx, s.scanStart)
 	if err != nil {
 		return fmt.Errorf("find albums to migrate: %w", err)
 	}
@@ -84,7 +84,7 @@ func (s *Scanner) cleanAlbums(ctx context.Context) error {
 }
 
 func (s *Scanner) cleanArtists(ctx context.Context) error {
-	ids, err := s.tx.Artist().FindArtistIDsToMigrate(ctx, s.ScanStart())
+	ids, err := s.tx.Artist().FindArtistIDsToMigrate(ctx, s.scanStart)
 	if err != nil {
 		return fmt.Errorf("find artists to migrate: %w", err)
 	}
@@ -111,7 +111,7 @@ func (s *Scanner) deleteOrphanedSongsByPath(ctx context.Context) error {
 	removePaths := make([]string, 0, deleteOrphanedSongsByPathBatchSize)
 	var foundCount atomic.Int32
 	for i := 0; ; i += deleteOrphanedSongsByPathBatchSize {
-		paths, err := s.tx.Song().FindPaths(ctx, s.ScanStart(), repos.Paginate{
+		paths, err := s.tx.Song().FindPaths(ctx, s.scanStart, repos.Paginate{
 			Offset: int(foundCount.Load()),
 			Limit:  &limit,
 		})
