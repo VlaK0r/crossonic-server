@@ -1,0 +1,96 @@
+package theaudiodb
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func testClient(server *httptest.Server) *Client {
+	client := New("123")
+	client.baseURL = server.URL + "/api/v1/json"
+	client.httpClient = server.Client()
+	return client
+}
+
+func TestGetArtistUsesMusicBrainzID(t *testing.T) {
+	const mbid = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/json/123/artist-mb.php" {
+			t.Fatalf("unexpected request path: %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("i"); got != mbid {
+			t.Fatalf("unexpected MusicBrainz ID: %s", got)
+		}
+		_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Coldplay","strMusicBrainzID":"cc197bad-dc9c-440d-a5b5-d52ba2e14234","strArtistThumb":"https://www.theaudiodb.com/images/artist.jpg","strBiography":"Biography"}]}`))
+	}))
+	defer server.Close()
+
+	mbidValue := mbid
+	got, err := testClient(server).GetArtist(context.Background(), "Coldplay", &mbidValue)
+	if err != nil {
+		t.Fatalf("GetArtist returned an error: %v", err)
+	}
+	if got.Name != "Coldplay" || got.ImageURL() == "" || got.BiographyText() != "Biography" {
+		t.Fatalf("unexpected artist result: %#v", got)
+	}
+}
+
+func TestGetArtistRejectsNameMismatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Coldplay Tribute","strArtistThumb":"https://www.theaudiodb.com/images/artist.jpg"}]}`))
+	}))
+	defer server.Close()
+
+	_, err := testClient(server).GetArtist(context.Background(), "Coldplay", nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestGetAlbumUsesMusicBrainzID(t *testing.T) {
+	const mbid = "1dc4c347-a1db-32aa-b14f-bc9cc507b843"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/json/123/album-mb.php" {
+			t.Fatalf("unexpected request path: %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("i"); got != mbid {
+			t.Fatalf("unexpected MusicBrainz ID: %s", got)
+		}
+		_, _ = w.Write([]byte(`{"album":[{"strAlbum":"Parachutes","strArtist":"Coldplay","strDescription":"Album notes"}]}`))
+	}))
+	defer server.Close()
+
+	mbidValue := mbid
+	got, err := testClient(server).GetAlbum(context.Background(), "Parachutes", "Coldplay", &mbidValue)
+	if err != nil {
+		t.Fatalf("GetAlbum returned an error: %v", err)
+	}
+	if got.DescriptionText() != "Album notes" {
+		t.Fatalf("unexpected album result: %#v", got)
+	}
+}
+
+func TestDownloadImageRejectsNonTheAudioDBHosts(t *testing.T) {
+	client := New("123")
+	if _, err := client.DownloadImage(context.Background(), "https://example.com/image.jpg"); err == nil {
+		t.Fatal("expected unsupported image URL error")
+	}
+}
+
+func TestRequestHandlesRateLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+
+	client := testClient(server)
+	var result artistResponse
+	err := client.request(context.Background(), "artist-mb.php", nil, &result)
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected ErrRateLimited, got %v", err)
+	}
+}

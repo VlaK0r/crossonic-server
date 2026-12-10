@@ -12,10 +12,10 @@ import (
 	"github.com/juho05/crossonic-server/cache"
 	"github.com/juho05/crossonic-server/config"
 	"github.com/juho05/crossonic-server/ffmpeg"
-	"github.com/juho05/crossonic-server/lastfm"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/crossonic-server/scanner"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/log"
 )
 
@@ -24,7 +24,7 @@ type Handler struct {
 	DB           repos.DB
 	Scanner      *scanner.Scanner
 	ListenBrainz *listenbrainz.ListenBrainz
-	LastFM       *lastfm.LastFm
+	TheAudioDB   *theaudiodb.Client
 	Transcoder   *ffmpeg.Transcoder
 
 	CoverCache     *cache.Cache
@@ -43,12 +43,12 @@ type Handler struct {
 	dummyEncryptedPassword []byte
 }
 
-func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz *listenbrainz.ListenBrainz, lastFM *lastfm.LastFm, transcoder *ffmpeg.Transcoder, transcodeCache *cache.Cache, coverCache *cache.Cache) (*Handler, error) {
+func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz *listenbrainz.ListenBrainz, audioDB *theaudiodb.Client, transcoder *ffmpeg.Transcoder, transcodeCache *cache.Cache, coverCache *cache.Cache) (*Handler, error) {
 	h := &Handler{
 		DB:              db,
 		Scanner:         scanner,
 		ListenBrainz:    listenBrainz,
-		LastFM:          lastFM,
+		TheAudioDB:      audioDB,
 		Transcoder:      transcoder,
 		TranscodeCache:  transcodeCache,
 		CoverCache:      coverCache,

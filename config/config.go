@@ -31,7 +31,7 @@ type Config struct {
 	LogLevel            log.Severity
 	LogFile             *os.File
 	ListenBrainzURL     string
-	LastFMApiKey        string
+	TheAudioDBApiKey    string
 	ScanHidden          bool
 	FrontendDir         string
 	CoverArtPriority    []string
@@ -121,7 +121,7 @@ func Load(environ []string) (Config, []error) {
 	}
 
 	config.ListenBrainzURL = loadListenBrainzURL(env)
-	config.LastFMApiKey = loadLastFMApiKey(env)
+	config.TheAudioDBApiKey = loadTheAudioDBApiKey(env)
 
 	config.ScanHidden, err = loadScanHidden(env)
 	if err != nil {
@@ -253,8 +253,8 @@ func loadListenBrainzURL(env environment) string {
 	return strings.TrimSuffix(optionalString(env, "LISTENBRAINZ_URL", "https://api.listenbrainz.org"), "/")
 }
 
-func loadLastFMApiKey(env environment) string {
-	return optionalString(env, "LASTFM_API_KEY", "")
+func loadTheAudioDBApiKey(env environment) string {
+	return optionalString(env, "THEAUDIODB_API_KEY", "123")
 }
 
 func loadScanHidden(env environment) (bool, error) {

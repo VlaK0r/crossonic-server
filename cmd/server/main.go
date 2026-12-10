@@ -19,10 +19,10 @@ import (
 	"github.com/juho05/crossonic-server/config"
 	"github.com/juho05/crossonic-server/ffmpeg"
 	"github.com/juho05/crossonic-server/handlers"
-	"github.com/juho05/crossonic-server/lastfm"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos/postgres"
 	"github.com/juho05/crossonic-server/scanner"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/log"
 )
 
@@ -85,12 +85,9 @@ func run(conf config.Config) error {
 		lBrainz.StartPeriodicSync(3 * time.Hour)
 	}()
 
-	var lfm *lastfm.LastFm
-	if conf.LastFMApiKey != "" {
-		lfm = lastfm.New(conf.LastFMApiKey)
-	}
+	audioDB := theaudiodb.New(conf.TheAudioDBApiKey)
 
-	handler, err := handlers.New(conf, db, mediaScanner, lBrainz, lfm, transcoder, transcodeCache, coverCache)
+	handler, err := handlers.New(conf, db, mediaScanner, lBrainz, audioDB, transcoder, transcodeCache, coverCache)
 	defer handler.Close()
 	if err != nil {
 		return fmt.Errorf("create handler: %s", err)
