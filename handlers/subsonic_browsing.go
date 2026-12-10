@@ -267,7 +267,11 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, q.Format(), fmt.Errorf("get album info: get info: %w", err))
 		return
 	}
-	if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
+	// Data cached by the old Last.fm provider must be refreshed once.
+		if info.LastFMURL != nil {
+			info.Updated = nil
+		}
+		if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
 		info.Updated = nil
 	}
 
@@ -393,6 +397,10 @@ func (h *Handler) handleGetArtistInfo(version int) func(w http.ResponseWriter, r
 		if err != nil {
 			respondErr(w, q.Format(), fmt.Errorf("get artist info: get info: %w", err))
 			return
+		}
+		// Data cached by the old Last.fm provider must be refreshed once.
+		if info.LastFMURL != nil {
+			info.Updated = nil
 		}
 		if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
 			info.Updated = nil
