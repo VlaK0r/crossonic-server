@@ -370,6 +370,16 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 }
 
 func (l *ListenBrainz) StartPeriodicSync(period time.Duration) {
+	l.startPeriodicSync(period, l.SubmitMissingListens, l.SyncSongFeedback)
+}
+
+// startPeriodicSync keeps the lifecycle management testable without requiring
+// a database or a live ListenBrainz service.
+func (l *ListenBrainz) startPeriodicSync(
+	period time.Duration,
+	submitMissingListens func(context.Context) error,
+	syncSongFeedback func(context.Context) error,
+) {
 	l.lifecycleMu.Lock()
 	if l.closed || l.periodicStarted {
 		l.lifecycleMu.Unlock()
@@ -390,14 +400,14 @@ func (l *ListenBrainz) StartPeriodicSync(period time.Duration) {
 			default:
 			}
 
-			if err := l.SubmitMissingListens(ctx); err != nil {
+			if err := submitMissingListens(ctx); err != nil {
 				log.Error(err)
 			}
 			if ctx.Err() != nil {
 				return
 			}
 
-			if err := l.SyncSongFeedback(ctx); err != nil {
+			if err := syncSongFeedback(ctx); err != nil {
 				log.Error(err)
 			}
 
