@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"runtime"
 	"time"
 
 	"github.com/juho05/crossonic-server/handlers/responses"
@@ -54,14 +53,10 @@ func (h *Handler) handleGetServerStats(w http.ResponseWriter, r *http.Request) {
 	if started := h.Scanner.ScanStart(); !started.IsZero() {
 		scanStartedAt = &started
 	}
-	var memory runtime.MemStats
-	runtime.ReadMemStats(&memory)
-
 	now := time.Now()
 	res := responses.New()
 	res.ServerStats = &responses.ServerStats{
 		Version:        res.ServerVersion,
-		StartedAt:      h.startedAt,
 		UptimeSeconds:  int64(now.Sub(h.startedAt).Seconds()),
 		SongCount:      songCount,
 		UserCount:      len(users),
@@ -70,9 +65,6 @@ func (h *Handler) handleGetServerStats(w http.ResponseWriter, r *http.Request) {
 		FullScan:       h.Scanner.IsFullScan(),
 		ScanStartedAt:  scanStartedAt,
 		LastScan:       lastScan,
-		GoroutineCount: runtime.NumGoroutine(),
-		HeapAllocBytes: memory.HeapAlloc,
-		MemorySysBytes: memory.Sys,
 	}
 	res.EncodeOrLog(w, q.Format())
 }
