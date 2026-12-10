@@ -420,29 +420,42 @@ func (l *ListenBrainz) startPeriodicSync(
 
 	go func() {
 		defer l.periodicWG.Done()
+
+		ticker := time.NewTicker(period)
+		defer ticker.Stop()
+
+		submitPending := func() {
+			if err := submitMissingListens(ctx); err != nil && ctx.Err() == nil {
+				log.Error(err)
+			}
+		}
+		syncFeedback := func() {
+			if err := syncSongFeedback(ctx); err != nil && ctx.Err() == nil {
+				log.Error(err)
+			}
+		}
+
+		// Run both maintenance tasks once on startup.
+		submitPending()
+		if ctx.Err() != nil {
+			return
+		}
+		syncFeedback()
+
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			default:
-			}
-
-			if err := submitMissingListens(ctx); err != nil {
-				log.Error(err)
-			}
-			if ctx.Err() != nil {
-				return
-			}
-
-			if err := syncSongFeedback(ctx); err != nil {
-				log.Error(err)
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(period):
 			case <-l.wake:
+				// A newly stored scrobble only wakes scrobble delivery. Do not
+				// trigger the broader favorites synchronization on every track.
+				submitPending()
+			case <-ticker.C:
+				submitPending()
+				if ctx.Err() != nil {
+					return
+				}
+				syncFeedback()
 			}
 		}
 	}()
