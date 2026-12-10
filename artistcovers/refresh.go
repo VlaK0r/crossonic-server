@@ -78,7 +78,7 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 	if err != nil {
 		return stats, fmt.Errorf("find artists: %w", err)
 	}
-	localImages, err := findLocalArtistImageNames(conf)
+	localImages, err := findLocalArtistImageNames(ctx, conf)
 	if err != nil {
 		return stats, fmt.Errorf("find local artist images: %w", err)
 	}
@@ -188,7 +188,7 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 	return stats, nil
 }
 
-func findLocalArtistImageNames(conf config.Config) (map[string]bool, error) {
+func findLocalArtistImageNames(ctx context.Context, conf config.Config) (map[string]bool, error) {
 	dirs, err := conf.GetMusicDirs()
 	if err != nil {
 		return nil, err
@@ -198,6 +198,11 @@ func findLocalArtistImageNames(conf config.Config) (map[string]bool, error) {
 		err := filepath.WalkDir(musicDir.Path, func(path string, entry os.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			default:
 			}
 			if entry.IsDir() {
 				return nil
