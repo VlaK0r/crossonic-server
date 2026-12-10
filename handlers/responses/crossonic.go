@@ -22,6 +22,7 @@ type TopSongsRecap struct {
 type TopSongsRecapSong struct {
 	*Song
 	TotalDurationMS int64 `xml:"totalDurationMs,attr" json:"totalDurationMs"`
+	PlayCount       int   `xml:"playCount,attr" json:"playCount"`
 }
 
 type ServerStats struct {
