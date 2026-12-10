@@ -57,7 +57,8 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 		s.artists = nil
 	}()
 
-	s.scanStart.Store(time.Now().UnixNano())
+	s.scanStart = time.Now()
+	s.scanStartNanos.Store(s.scanStart.UnixNano())
 	previousCount := s.counter.Load()
 	defer func() {
 		if err != nil {
@@ -70,6 +71,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 
 	s.tx, err = db.NewTransaction(ctx)
 	if err != nil {
+		cancelCtx()
 		return fmt.Errorf("new transaction: %w", err)
 	}
 	defer func() {
@@ -299,7 +301,7 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	if err != nil {
 		return fmt.Errorf("commit tx: %w", err)
 	}
-	log.Infof("Scanned %d files in %s.", s.counter.Load(), time.Since(s.ScanStart()).Round(time.Millisecond))
+	log.Infof("Scanned %d files in %s.", s.counter.Load(), time.Since(s.scanStart).Round(time.Millisecond))
 	return nil
 }
 
