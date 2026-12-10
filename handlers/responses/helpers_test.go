@@ -27,6 +27,17 @@ func TestHasCoverArtRetriesEmptyArtistPlaceholder(t *testing.T) {
 	if !HasCoverArt("ar_test", conf) {
 		t.Fatal("an empty legacy artist placeholder should be treated as missing")
 	}
+
+	markerDir := filepath.Join(coverDir, ".theaudiodb-not-found")
+	if err := os.MkdirAll(markerDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(markerDir, "ar_test"), []byte("not found"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if HasCoverArt("ar_test", conf) {
+		t.Fatal("a recent negative lookup should be hidden from clients")
+	}
 }
 
 func TestHasCoverArtDoesNotFetchMissingAlbumCover(t *testing.T) {
