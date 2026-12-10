@@ -40,15 +40,11 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	durationsMs := make([]*int, 0, len(durationMsInts))
+	durationsMs := make([]*int, 0, len(ids))
 	for i := range ids {
-		if i < len(durationMsInts) {
+		if i < len(durationMsInts) && durationMsInts[i] > 0 {
 			d := durationMsInts[i]
-			if d > 0 {
-				durationsMs = append(durationsMs, &d)
-			} else {
-				durationsMs = append(durationsMs, nil)
-			}
+			durationsMs = append(durationsMs, &d)
 		} else {
 			durationsMs = append(durationsMs, nil)
 		}
@@ -58,7 +54,6 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-
 	if !submission && len(ids) != 1 {
 		respondGenericErr(w, q.Format(), "now playing scrobble requests must contain exactly one id parameter")
 		return
@@ -69,9 +64,12 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 		respondInternalErr(w, q.Format(), fmt.Errorf("scrobble: find user: %w", err))
 		return
 	}
-
 	submitToListenBrainz := user.ListenBrainzUsername != nil && user.ListenBrainzScrobble
 
+	// Keep external HTTP calls outside the PostgreSQL transaction. Legacy
+	// clients still use submission=false for Now Playing; completed listens are
+	// persisted first and the background ListenBrainz worker is then woken.
+	listens := make([]*listenbrainz.Listen, 0, len(ids))
 	err = h.DB.Transaction(r.Context(), func(tx repos.Tx) error {
 		if submission {
 			possibleConflicts, err := tx.Scrobble().FindPossibleConflicts(r.Context(), q.User(), ids, times)
@@ -79,37 +77,34 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("find possible conflicts: %w", err)
 			}
 			if len(possibleConflicts) > 0 {
-				newIds := make([]string, 0, len(ids))
+				newIDs := make([]string, 0, len(ids))
 				newTimes := make([]time.Time, 0, len(times))
-				newDurationsMs := make([]*int, 0, len(durationsMs))
+				newDurations := make([]*int, 0, len(durationsMs))
 				for i, songID := range ids {
-					var isConflict bool
-					for _, c := range possibleConflicts {
-						if c.SongID == songID && times[i].Compare(c.Time) == 0 {
-							isConflict = true
+					conflict := false
+					for _, existing := range possibleConflicts {
+						if existing.SongID == songID && times[i].Compare(existing.Time) == 0 {
+							conflict = true
 							break
 						}
 					}
-					if !isConflict {
-						newIds = append(newIds, ids[i])
+					if !conflict {
+						newIDs = append(newIDs, ids[i])
 						newTimes = append(newTimes, times[i])
-						newDurationsMs = append(newDurationsMs, durationsMs[i])
+						newDurations = append(newDurations, durationsMs[i])
 					}
 				}
-				ids = newIds
-				times = newTimes
-				durationsMs = newDurationsMs
+				ids, times, durationsMs = newIDs, newTimes, newDurations
 			}
 		}
 
-		listens := make([]*listenbrainz.Listen, 0, len(ids))
-		createScrobblesParams := make([]repos.CreateScrobbleParams, 0, len(ids))
 		if !submission {
-			err := tx.Scrobble().DeleteNowPlaying(r.Context(), q.User())
-			if err != nil {
+			if err := tx.Scrobble().DeleteNowPlaying(r.Context(), q.User()); err != nil {
 				return fmt.Errorf("delete old now playing: %w", err)
 			}
 		}
+
+		createParams := make([]repos.CreateScrobbleParams, 0, len(ids))
 		for i, id := range ids {
 			song, err := tx.Song().FindByID(r.Context(), id, q.User(), repos.IncludeSongInfo{
 				Album: true,
@@ -119,38 +114,41 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("get song: %w", err)
 			}
 
-			shouldSubmit := submitToListenBrainz && (!submission || durationsMs[i] == nil || *durationsMs[i] > 4*60*1000 || float64(*durationsMs[i]) > float64(song.Duration.ToStd().Milliseconds())*0.5)
+			shouldSubmit := submitToListenBrainz && (!submission ||
+				durationsMs[i] == nil ||
+				*durationsMs[i] >= 4*60*1000 ||
+				float64(*durationsMs[i]) >= float64(song.Duration.ToStd().Milliseconds())*0.5)
 
 			var duration repos.NullDurationMS
 			if durationsMs[i] != nil {
-				d := repos.NewDurationMS(int64(*durationsMs[i]))
 				duration = repos.NullDurationMS{
-					Duration: d,
+					Duration: repos.NewDurationMS(int64(*durationsMs[i])),
 					Valid:    true,
 				}
 			}
-			createScrobblesParams = append(createScrobblesParams, repos.CreateScrobbleParams{
+			createParams = append(createParams, repos.CreateScrobbleParams{
 				User:                    q.User(),
 				SongID:                  song.ID,
 				AlbumID:                 song.AlbumID,
 				Time:                    times[i],
 				SongDuration:            song.Duration,
 				Duration:                duration,
-				SubmittedToListenBrainz: shouldSubmit,
+				SubmittedToListenBrainz: false,
 				NowPlaying:              !submission,
 			})
+
 			if shouldSubmit {
 				var artistName *string
 				if len(song.Artists) > 0 {
 					artistName = &song.Artists[0].Name
 				}
-				mbids := make([]string, 0, len(song.Artists))
-				for _, a := range song.Artists {
-					if a.MusicBrainzID != nil {
-						mbids = append(mbids, *a.MusicBrainzID)
+				artistMBIDs := make([]string, 0, len(song.Artists))
+				for _, artist := range song.Artists {
+					if artist.MusicBrainzID != nil {
+						artistMBIDs = append(artistMBIDs, *artist.MusicBrainzID)
 					}
 				}
-				listen := &listenbrainz.Listen{
+				listens = append(listens, &listenbrainz.Listen{
 					ListenedAt:  times[i],
 					SongName:    song.Title,
 					AlbumName:   song.AlbumName,
@@ -160,40 +158,12 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 					TrackNumber: song.Track,
 					Duration:    &song.Duration,
 					ArtistName:  artistName,
-					ArtistMBIDs: mbids,
-				}
-				listens = append(listens, listen)
+					ArtistMBIDs: artistMBIDs,
+				})
 			}
 		}
 
-		var listenbrainzSuccess bool
-		if len(listens) > 0 {
-			if lbCon, err := h.ListenBrainz.GetListenbrainzConnection(r.Context(), q.User()); err == nil {
-				var err error
-				if !submission {
-					err = h.ListenBrainz.SubmitPlayingNow(r.Context(), lbCon, listens[0], q.Client())
-				} else {
-					if len(listens) == 1 {
-						err = h.ListenBrainz.SubmitSingle(r.Context(), lbCon, listens[0], q.Client())
-					} else {
-						err = h.ListenBrainz.SubmitImport(r.Context(), lbCon, listens, q.Client())
-					}
-				}
-				listenbrainzSuccess = err == nil
-				if !listenbrainzSuccess {
-					log.Errorf("failed to scrobble to listenbrainz: %s", err)
-				}
-			} else if !errors.Is(err, listenbrainz.ErrUnauthenticated) {
-				log.Errorf("failed to get listenbrainz connection for user %s: %s", q.User(), err)
-			}
-		}
-
-		for i := range createScrobblesParams {
-			createScrobblesParams[i].SubmittedToListenBrainz = createScrobblesParams[i].SubmittedToListenBrainz && listenbrainzSuccess
-		}
-
-		err := tx.Scrobble().CreateMultiple(r.Context(), createScrobblesParams)
-		if err != nil {
+		if err := tx.Scrobble().CreateMultiple(r.Context(), createParams); err != nil {
 			return fmt.Errorf("create scrobbles: %w", err)
 		}
 		return nil
@@ -201,6 +171,22 @@ func (h *Handler) handleScrobble(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondErr(w, q.Format(), fmt.Errorf("scrobble: %w", err))
 		return
+	}
+
+	if !submission {
+		// Preserve the legacy Subsonic Now Playing path, but do not hold a DB
+		// transaction open while waiting for ListenBrainz.
+		if len(listens) > 0 {
+			if con, err := h.ListenBrainz.GetListenbrainzConnection(r.Context(), q.User()); err == nil {
+				if err := h.ListenBrainz.SubmitPlayingNow(r.Context(), con, listens[0], q.Client()); err != nil {
+					log.Errorf("failed to submit ListenBrainz now playing: %s", err)
+				}
+			} else if !errors.Is(err, listenbrainz.ErrUnauthenticated) {
+				log.Errorf("failed to get ListenBrainz connection for user %s: %s", q.User(), err)
+			}
+		}
+	} else {
+		h.ListenBrainz.Wake()
 	}
 
 	responses.New().EncodeOrLog(w, q.Format())

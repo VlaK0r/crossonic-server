@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -235,9 +237,9 @@ func (h *Handler) handleReportPlayback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if sendPlayingNow {
-		h.submitReportedPlayingNow(r, song)
+		h.submitReportedPlayingNow(r.Context(), q.User(), q.Client(), song)
 	} else if clearPlayingNow {
-		h.deleteReportedPlayingNow(r)
+		h.deleteReportedPlayingNow(r.Context(), q.User(), q.Client())
 	}
 
 	if state == "stopped" || len(completed) > 0 {
@@ -264,21 +266,58 @@ func (h *Handler) persistReportedPlayback(ctx context.Context, playback *reporte
 	}})
 }
 
-func (h *Handler) submitReportedPlayingNow(r *http.Request, song *repos.CompleteSong) {
-	con, err := h.ListenBrainz.GetListenbrainzConnection(r.Context(), getQuery(r.Context().Value(ContextKeyQuery).(http.ResponseWriter), r).User())
-	_ = con
-	_ = err
-}
-
-func (h *Handler) deleteReportedPlayingNow(r *http.Request) {
-	q := getQuery(r.Context().Value(ContextKeyQuery).(http.ResponseWriter), r)
-	con, err := h.ListenBrainz.GetListenbrainzConnection(r.Context(), q.User())
+func (h *Handler) submitReportedPlayingNow(ctx context.Context, user, client string, song *repos.CompleteSong) {
+	con, err := h.ListenBrainz.GetListenbrainzConnection(ctx, user)
 	if err != nil {
+		if !errors.Is(err, listenbrainz.ErrUnauthenticated) {
+			log.Errorf("get ListenBrainz connection for user %s: %s", user, err)
+		}
 		return
 	}
-	if err := h.ListenBrainz.DeletePlayingNow(r.Context(), con, q.Client()); err != nil {
-		if err != listenbrainz.ErrDisabled && err != listenbrainz.ErrUnauthenticated {
-			log.Errorf("delete ListenBrainz now playing for user %s: %s", q.User(), err)
+	if !con.Scrobble {
+		return
+	}
+
+	var artistName *string
+	if len(song.Artists) > 0 {
+		artistName = &song.Artists[0].Name
+	}
+	artistMBIDs := make([]string, 0, len(song.Artists))
+	for _, artist := range song.Artists {
+		if artist.MusicBrainzID != nil {
+			artistMBIDs = append(artistMBIDs, *artist.MusicBrainzID)
+		}
+	}
+	listen := &listenbrainz.Listen{
+		ListenedAt:  time.Now(),
+		SongName:    song.Title,
+		AlbumName:   song.AlbumName,
+		SongMBID:    song.MusicBrainzID,
+		AlbumMBID:   song.AlbumMusicBrainzID,
+		ReleaseMBID: song.AlbumReleaseMBID,
+		TrackNumber: song.Track,
+		Duration:    &song.Duration,
+		ArtistName:  artistName,
+		ArtistMBIDs: artistMBIDs,
+	}
+	if err := h.ListenBrainz.SubmitPlayingNow(ctx, con, listen, client); err != nil {
+		if !errors.Is(err, listenbrainz.ErrDisabled) && !errors.Is(err, listenbrainz.ErrUnauthenticated) {
+			log.Errorf("submit ListenBrainz now playing for user %s: %s", user, err)
+		}
+	}
+}
+
+func (h *Handler) deleteReportedPlayingNow(ctx context.Context, user, client string) {
+	con, err := h.ListenBrainz.GetListenbrainzConnection(ctx, user)
+	if err != nil {
+		if !errors.Is(err, listenbrainz.ErrUnauthenticated) {
+			log.Errorf("get ListenBrainz connection for user %s: %s", user, err)
+		}
+		return
+	}
+	if err := h.ListenBrainz.DeletePlayingNow(ctx, con, client); err != nil {
+		if !errors.Is(err, listenbrainz.ErrDisabled) && !errors.Is(err, listenbrainz.ErrUnauthenticated) {
+			log.Errorf("delete ListenBrainz now playing for user %s: %s", user, err)
 		}
 	}
 }
