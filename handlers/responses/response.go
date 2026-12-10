@@ -109,7 +109,9 @@ func EncodeError(w io.Writer, format, msg string, code SubsonicError) {
 
 func (r Response) EncodeOrLog(w io.Writer, format string) {
 	err := r.Encode(w, format)
-	if err != nil { log.Error(err) }
+	if err != nil {
+		log.Error(err)
+	}
 }
 
 func (r Response) Encode(w io.Writer, format string) error {
@@ -119,12 +121,22 @@ func (r Response) Encode(w io.Writer, format string) error {
 	}
 	rw, isRW := w.(http.ResponseWriter)
 	if format == "json" {
-		if isRW { rw.Header().Set("Content-Type", "application/json; charset=utf-8") }
-		return json.NewEncoder(w).Encode(response{Response: &r})
+		if isRW {
+			rw.Header().Set("Content-Type", "application/json; charset=utf-8")
+		}
+		return json.NewEncoder(w).Encode(response{
+			Response: &r,
+		})
 	}
-	if isRW { rw.Header().Set("Content-Type", "application/xml; charset=utf-8") }
+	if isRW {
+		rw.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	}
 	encoder := xml.NewEncoder(w)
-	err := encoder.Encode(response{Response: &r})
-	if err != nil { return err }
+	err := encoder.Encode(response{
+		Response: &r,
+	})
+	if err != nil {
+		return err
+	}
 	return encoder.Close()
 }

@@ -26,34 +26,44 @@ type Handler struct {
 	ListenBrainz *listenbrainz.ListenBrainz
 	TheAudioDB   *theaudiodb.Client
 	Transcoder   *ffmpeg.Transcoder
+
 	CoverCache     *cache.Cache
 	TranscodeCache *cache.Cache
+
 	Config config.Config
 	startedAt time.Time
 
+	// user -> timestamps of failed logins
 	authFailures     map[string][]time.Time
 	authFailuresLock sync.RWMutex
 	authCleanupStop  chan struct{}
+
+	// dummyEncryptedPassword holds a decoy encrypted password used to perform
+	// the same cryptographic work for non-existent users as for real ones,
+	// preventing username enumeration via timing analysis (see dummyTokenAuth).
 	dummyEncryptedPassword []byte
 }
 
 func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz *listenbrainz.ListenBrainz, audioDB *theaudiodb.Client, transcoder *ffmpeg.Transcoder, transcodeCache *cache.Cache, coverCache *cache.Cache) (*Handler, error) {
 	h := &Handler{
-		DB: db,
-		Scanner: scanner,
-		ListenBrainz: listenBrainz,
-		TheAudioDB: audioDB,
-		Transcoder: transcoder,
-		TranscodeCache: transcodeCache,
-		CoverCache: coverCache,
-		Config: conf,
-		startedAt: time.Now(),
-		authFailures: make(map[string][]time.Time),
+		DB:              db,
+		Scanner:         scanner,
+		ListenBrainz:    listenBrainz,
+		TheAudioDB:      audioDB,
+		Transcoder:      transcoder,
+		TranscodeCache:  transcodeCache,
+		CoverCache:      coverCache,
+		Config:          conf,
+		startedAt:       time.Now(),
+		authFailures:    make(map[string][]time.Time),
 		authCleanupStop: make(chan struct{}),
 	}
 	var err error
 	h.dummyEncryptedPassword, err = repos.EncryptPassword("dummy-password", conf.EncryptionKey)
-	if err != nil { return nil, fmt.Errorf("encrypt dummy password: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("encrypt dummy password: %w", err)
+	}
+
 	h.registerRoutes()
 	go h.cleanAuthFailures()
 	return h, nil
@@ -79,9 +89,15 @@ func (h *Handler) cleanAuthFailures() {
 			for username, failures := range h.authFailures {
 				pruned := failures[:0]
 				for _, t := range failures {
-					if t.After(cutoff) { pruned = append(pruned, t) }
+					if t.After(cutoff) {
+						pruned = append(pruned, t)
+					}
 				}
-				if len(pruned) == 0 { delete(h.authFailures, username) } else { h.authFailures[username] = pruned }
+				if len(pruned) == 0 {
+					delete(h.authFailures, username)
+				} else {
+					h.authFailures[username] = pruned
+				}
 			}
 			h.authFailuresLock.Unlock()
 		case <-h.authCleanupStop:
@@ -94,16 +110,19 @@ func (h *Handler) registerRoutes() {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
-		AllowedHeaders: []string{"Accept", "Content-Type"},
+		AllowedHeaders:   []string{"Accept", "Content-Type"},
 		AllowCredentials: false,
-		MaxAge: 300,
+		MaxAge:           300,
 	}))
+
 	r.Route("/rest/crossonic", h.registerCrossonicRoutes)
 	r.Route("/rest", h.registerSubsonicRoutes)
 	if h.Config.FrontendDir != "" {
 		r.Group(func(r chi.Router) {
 			r.Use(func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					// required for drift web support:
+					// https://drift.simonbinder.eu/platforms/web/#additional-headers
 					w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 					w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
 					next.ServeHTTP(w, r)
@@ -111,6 +130,7 @@ func (h *Handler) registerRoutes() {
 			})
 			r.Mount("/", http.FileServer(http.Dir(h.Config.FrontendDir)))
 		})
+
 		log.Infof("Serving frontend files in %s", h.Config.FrontendDir)
 	} else {
 		log.Trace("Frontend hosting disabled")
@@ -118,6 +138,7 @@ func (h *Handler) registerRoutes() {
 			_, _ = w.Write([]byte("crossonic-server is ready to accept connections"))
 		})
 	}
+
 	h.router = r
 }
 
