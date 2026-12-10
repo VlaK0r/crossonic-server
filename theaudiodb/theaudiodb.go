@@ -16,7 +16,7 @@ const (
 	DefaultAPIKey    = "123"
 	defaultBaseURL   = "https://www.theaudiodb.com/api/v1/json"
 	maxResponseSize  = 5 << 20
-	maxImageSize      = 20 << 20
+	maxImageSize     = 20 << 20
 )
 
 var (
