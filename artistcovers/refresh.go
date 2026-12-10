@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"mime"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,12 +35,21 @@ type refreshState struct {
 }
 
 type Stats struct {
-	Checked    int
-	Updated    int
-	NotFound   int
-	LocalSkip  int
-	NotDue     int
-	Failed     int
+	Selected       int
+	Checked        int
+	Updated        int
+	NotFound       int
+	LocalSkip      int
+	NotDue         int
+	PlannedArtists []string
+	Failed         int
+}
+
+type RefreshOptions struct {
+	All        bool
+	ArtistName string
+	Force      bool
+	DryRun     bool
 }
 
 // RunPeriodicRefresh performs an initial backfill and then checks for new or
@@ -47,7 +57,7 @@ type Stats struct {
 // interval; network failures are deliberately not persisted as completed checks.
 func RunPeriodicRefresh(ctx context.Context, db repos.DB, conf config.Config, client *theaudiodb.Client, coverCache *cache.Cache) {
 	run := func() {
-		stats, err := refreshDue(ctx, db, conf, client, coverCache)
+		stats, err := Refresh(ctx, db, conf, client, coverCache, RefreshOptions{All: true})
 		if err != nil && !errors.Is(err, context.Canceled) {
 			log.Errorf("TheAudioDB artist cover refresh: %s", err)
 		}
@@ -68,16 +78,30 @@ func RunPeriodicRefresh(ctx context.Context, db repos.DB, conf config.Config, cl
 	}
 }
 
-func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *theaudiodb.Client, coverCache *cache.Cache) (Stats, error) {
+func Refresh(ctx context.Context, db repos.DB, conf config.Config, client *theaudiodb.Client, coverCache *cache.Cache, options RefreshOptions) (Stats, error) {
 	var stats Stats
 	if client == nil {
 		return stats, fmt.Errorf("TheAudioDB client is nil")
+	}
+	if options.All == (options.ArtistName != "") {
+		return stats, fmt.Errorf("specify exactly one of All or ArtistName")
 	}
 
 	artists, err := db.Artist().FindAll(ctx, repos.FindArtistsParams{}, repos.IncludeArtistInfoBare())
 	if err != nil {
 		return stats, fmt.Errorf("find artists: %w", err)
 	}
+	selected := make([]*repos.CompleteArtist, 0, len(artists))
+	for _, artist := range artists {
+		if options.All || strings.EqualFold(strings.TrimSpace(artist.Name), strings.TrimSpace(options.ArtistName)) {
+			selected = append(selected, artist)
+		}
+	}
+	stats.Selected = len(selected)
+	if len(selected) == 0 {
+		return stats, fmt.Errorf("no artists found matching %q", options.ArtistName)
+	}
+
 	localImages, err := findLocalArtistImageNames(ctx, conf)
 	if err != nil {
 		return stats, fmt.Errorf("find local artist images: %w", err)
@@ -87,7 +111,7 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 	stateDir := filepath.Join(coverDir, ".theaudiodb-refresh")
 	negativeDir := filepath.Join(coverDir, ".theaudiodb-not-found")
 
-	for _, artist := range artists {
+	for _, artist := range selected {
 		select {
 		case <-ctx.Done():
 			return stats, ctx.Err()
@@ -100,13 +124,19 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 		}
 
 		statePath := filepath.Join(stateDir, artist.ID+".json")
-		due, err := isDueForRefresh(statePath, time.Now())
-		if err != nil {
-			log.Warnf("TheAudioDB artist cover refresh: read state for %s (%s): %s", artist.Name, artist.ID, err)
-			due = true
+		if !options.Force {
+			due, err := isDueForRefresh(statePath, time.Now())
+			if err != nil {
+				log.Warnf("TheAudioDB artist cover refresh: read state for %s (%s): %s", artist.Name, artist.ID, err)
+				due = true
+			}
+			if !due {
+				stats.NotDue++
+				continue
+			}
 		}
-		if !due {
-			stats.NotDue++
+		if options.DryRun {
+			stats.PlannedArtists = append(stats.PlannedArtists, artist.Name)
 			continue
 		}
 
@@ -178,8 +208,8 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 		}); err != nil {
 			log.Errorf("TheAudioDB artist cover refresh: save state for %s (%s): %s", artist.Name, artist.ID, err)
 		}
-		if coverCache != nil {
-			invalidateCoverCache(coverCache, artist.ID)
+		if err := invalidateCoverCache(coverCache, filepath.Join(conf.CacheDir, "covers"), artist.ID); err != nil {
+			log.Errorf("TheAudioDB artist cover refresh: invalidate cache for %s: %s", artist.ID, err)
 		}
 		stats.Updated++
 		log.Infof("TheAudioDB artist cover refreshed: %s (%s)", artist.Name, artist.ID)
@@ -334,13 +364,34 @@ func writeFileAtomically(path string, write func(*os.File) error) error {
 	return os.Rename(tempPath, path)
 }
 
-func invalidateCoverCache(coverCache *cache.Cache, artistID string) {
-	for _, key := range coverCache.Keys() {
-		if !strings.HasPrefix(key, artistID+"-") {
+func invalidateCoverCache(coverCache *cache.Cache, cacheDir, artistID string) error {
+	if coverCache != nil {
+		for _, key := range coverCache.Keys() {
+			if !strings.HasPrefix(key, artistID+"-") {
+				continue
+			}
+			if err := coverCache.DeleteObject(key); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	entries, err := os.ReadDir(cacheDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	prefix := url.PathEscape(artistID) + "-"
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) {
 			continue
 		}
-		if err := coverCache.DeleteObject(key); err != nil {
-			log.Errorf("TheAudioDB artist cover refresh: invalidate cache for %s: %s", artistID, err)
+		if err := os.Remove(filepath.Join(cacheDir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
+	return nil
 }
