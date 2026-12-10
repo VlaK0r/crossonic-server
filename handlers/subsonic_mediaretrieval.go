@@ -388,7 +388,8 @@ func (h *Handler) handleGetCoverArt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, theaudiodb.ErrNotFound) {
-			if markerErr := os.MkdirAll(filepath.Dir(notFoundMarker), 0755); markerErr == nil {
+			markerErr := os.MkdirAll(filepath.Dir(notFoundMarker), 0755)
+			if markerErr == nil {
 				markerErr = os.WriteFile(notFoundMarker, []byte("not found"), 0644)
 			}
 			if markerErr != nil {
