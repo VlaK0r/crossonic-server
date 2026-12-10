@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/juho05/crossonic"
+	"github.com/juho05/crossonic-server"
 	"github.com/juho05/crossonic-server/handlers/responses"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos"
