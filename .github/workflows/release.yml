@@ -81,7 +81,20 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             VERSION=${{ steps.extract_version.outputs.VERSION }}
+      - name: Check whether release already exists
+        id: existing_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $GITHUB_REF_NAME already exists; skipping draft creation."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Draft release
+        if: steps.existing_release.outputs.exists != 'true'
         id: draft_release
         uses: release-drafter/release-drafter@v7
         env:
