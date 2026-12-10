@@ -1,6 +1,7 @@
 package artistcovers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -145,7 +146,7 @@ func refreshDue(ctx context.Context, db repos.DB, conf config.Config, client *th
 			stats.Failed++
 			continue
 		}
-		img, err := imaging.Decode(strings.NewReader(string(data)), imaging.AutoOrientation(true))
+		img, err := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
 		if err != nil {
 			log.Errorf("TheAudioDB artist cover refresh: decode %s (%s): %s", artist.Name, artist.ID, err)
 			stats.Failed++
