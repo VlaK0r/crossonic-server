@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/juho05/crossonic"
@@ -71,6 +72,11 @@ func (p *reportedPlayback) positionAt(now time.Time) time.Duration {
 		position = 0
 	}
 	return position
+}
+
+func (h *Handler) playbackReportLock(user string) *sync.Mutex {
+	lock, _ := h.playbackReportLocks.LoadOrStore(user, &sync.Mutex{})
+	return lock.(*sync.Mutex)
 }
 
 func (h *Handler) activePlaybackReports(now time.Time) []reportedPlayback {
@@ -154,9 +160,21 @@ func (h *Handler) handleReportPlayback(w http.ResponseWriter, r *http.Request) {
 	var sendPlayingNow bool
 	var clearPlayingNow bool
 
-	h.playbackReportsMu.Lock()
-	previous := h.playbackReports[q.User()]
+	// Serialize state transitions per user so a failed DB write can be retried
+	// without losing the previous in-memory session. Other users remain
+	// independent and are not blocked by this user's persistence work.
+	userLock := h.playbackReportLock(q.User())
+	userLock.Lock()
 
+	h.playbackReportsMu.Lock()
+	var previous *reportedPlayback
+	if stored := h.playbackReports[q.User()]; stored != nil {
+		copy := *stored
+		previous = &copy
+	}
+	h.playbackReportsMu.Unlock()
+
+	var next *reportedPlayback
 	if state == "starting" {
 		if previous != nil {
 			previous.advance(now)
@@ -165,7 +183,7 @@ func (h *Handler) handleReportPlayback(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		h.playbackReports[q.User()] = &reportedPlayback{
+		next = &reportedPlayback{
 			user:           q.User(),
 			client:         q.Client(),
 			song:           song,
@@ -222,19 +240,29 @@ func (h *Handler) handleReportPlayback(w http.ResponseWriter, r *http.Request) {
 			if !session.ignoreScrobble {
 				completed = append(completed, session)
 			}
-			delete(h.playbackReports, q.User())
 		} else {
-			h.playbackReports[q.User()] = session
+			next = session
 		}
 	}
-	h.playbackReportsMu.Unlock()
 
+	// Persist completed server-managed sessions before replacing the active
+	// state. If PostgreSQL fails, keep the old state so the client can retry.
 	for _, finished := range completed {
 		if err := h.persistReportedPlayback(r.Context(), finished); err != nil {
+			userLock.Unlock()
 			respondInternalErr(w, q.Format(), fmt.Errorf("save reported playback: %w", err))
 			return
 		}
 	}
+
+	h.playbackReportsMu.Lock()
+	if next == nil {
+		delete(h.playbackReports, q.User())
+	} else {
+		h.playbackReports[q.User()] = next
+	}
+	h.playbackReportsMu.Unlock()
+	userLock.Unlock()
 
 	if sendPlayingNow {
 		h.submitReportedPlayingNow(r.Context(), q.User(), q.Client(), song)

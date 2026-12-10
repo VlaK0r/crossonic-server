@@ -40,6 +40,7 @@ type Handler struct {
 
 	playbackReportsMu sync.Mutex
 	playbackReports   map[string]*reportedPlayback
+	playbackReportLocks sync.Map
 
 	// dummyEncryptedPassword holds a decoy encrypted password used to perform
 	// the same cryptographic work for non-existent users as for real ones,
