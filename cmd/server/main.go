@@ -19,10 +19,10 @@ import (
 	"github.com/juho05/crossonic-server/config"
 	"github.com/juho05/crossonic-server/ffmpeg"
 	"github.com/juho05/crossonic-server/handlers"
-	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos/postgres"
 	"github.com/juho05/crossonic-server/scanner"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/log"
 )
 
