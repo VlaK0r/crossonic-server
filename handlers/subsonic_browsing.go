@@ -11,12 +11,12 @@ import (
 
 	"github.com/juho05/crossonic-server"
 	"github.com/juho05/crossonic-server/handlers/responses"
-	"github.com/juho05/crossonic-server/lastfm"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/crossonic-server/util"
 )
 
-const keepLastFMInfoFor = 30 * 24 * time.Hour
+const keepTheAudioDBInfoFor = 30 * 24 * time.Hour
 
 func (h *Handler) handleGetMusicFolders(w http.ResponseWriter, r *http.Request) {
 	q := getQuery(w, r)
@@ -267,11 +267,11 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, q.Format(), fmt.Errorf("get album info: get info: %w", err))
 		return
 	}
-	if info.Updated != nil && time.Since(*info.Updated) > keepLastFMInfoFor {
+	if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
 		info.Updated = nil
 	}
 
-	if info.Updated == nil && h.LastFM != nil {
+	if info.Updated == nil && h.TheAudioDB != nil {
 		album, err := h.DB.Album().FindByID(r.Context(), id, q.User(), repos.IncludeAlbumInfo{
 			Artists: true,
 		})
@@ -279,27 +279,44 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 			respondErr(w, q.Format(), fmt.Errorf("get album info: find album: %w", err))
 			return
 		}
+
+		var fetchErr error
+		info.Description = nil
+		info.LastFMURL = nil
+		info.LastFMMBID = nil
 		if len(album.Artists) > 0 {
-			lInfo, err := h.LastFM.GetAlbumInfo(r.Context(), album.Name, album.Artists[0].Name, album.MusicBrainzID)
-			if err != nil && !errors.Is(err, lastfm.ErrNotFound) {
-				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch last.fm data: %w", err))
+			external, err := h.TheAudioDB.GetAlbum(
+				r.Context(),
+				album.Name,
+				album.Artists[0].Name,
+				album.MusicBrainzID,
+			)
+			if err != nil && !errors.Is(err, theaudiodb.ErrNotFound) {
+				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch TheAudioDB data: %w", err))
 				return
 			}
-			info.Description = lInfo.Wiki.Content
-			info.LastFMMBID = lInfo.MBID
-			info.LastFMURL = lInfo.URL
-
 			if err == nil {
-				err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
-					Description: info.Description,
-					LastFMURL:   info.LastFMURL,
-					LastFMMBID:  info.LastFMMBID,
-				})
-				if err != nil {
-					respondErr(w, q.Format(), fmt.Errorf("get album info: save new last.fm data in DB: %w", err))
-					return
+				if description := external.DescriptionText(); description != "" {
+					info.Description = &description
+				}
+				if external.MusicBrainzID != "" {
+					info.LastFMMBID = &external.MusicBrainzID
 				}
 			}
+			fetchErr = err
+		}
+
+		// Cache both successful lookups and misses so an unavailable description
+		// does not trigger a request every time the client opens album info.
+		_ = fetchErr
+		err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
+			Description: info.Description,
+			LastFMURL:   nil,
+			LastFMMBID:  info.LastFMMBID,
+		})
+		if err != nil {
+			respondErr(w, q.Format(), fmt.Errorf("get album info: save TheAudioDB data in DB: %w", err))
+			return
 		}
 	}
 
@@ -380,35 +397,43 @@ func (h *Handler) handleGetArtistInfo(version int) func(w http.ResponseWriter, r
 			respondErr(w, q.Format(), fmt.Errorf("get artist info: get info: %w", err))
 			return
 		}
-		if info.Updated != nil && time.Since(*info.Updated) > keepLastFMInfoFor {
+		if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
 			info.Updated = nil
 		}
 
-		if info.Updated == nil && h.LastFM != nil {
+		if info.Updated == nil && h.TheAudioDB != nil {
 			artist, err := h.DB.Artist().FindByID(r.Context(), id, q.User(), repos.IncludeArtistInfoBare())
 			if err != nil {
-				respondErr(w, q.Format(), fmt.Errorf("get album info: find album: %w", err))
+				respondErr(w, q.Format(), fmt.Errorf("get artist info: find artist: %w", err))
 				return
 			}
-			lInfo, err := h.LastFM.GetArtistInfo(r.Context(), artist.Name, artist.MusicBrainzID)
-			if err != nil && !errors.Is(err, lastfm.ErrNotFound) {
-				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch last.fm data: %w", err))
-				return
-			}
-			info.Biography = lInfo.Bio.Content
-			info.LastFMMBID = lInfo.MBID
-			info.LastFMURL = lInfo.URL
 
+			info.Biography = nil
+			info.LastFMURL = nil
+			info.LastFMMBID = nil
+			external, err := h.TheAudioDB.GetArtist(r.Context(), artist.Name, artist.MusicBrainzID)
+			if err != nil && !errors.Is(err, theaudiodb.ErrNotFound) {
+				respondErr(w, q.Format(), fmt.Errorf("get artist info: fetch TheAudioDB data: %w", err))
+				return
+			}
 			if err == nil {
-				err = h.DB.Artist().SetInfo(r.Context(), id, repos.SetArtistInfo{
-					Biography:  info.Biography,
-					LastFMURL:  info.LastFMURL,
-					LastFMMBID: info.LastFMMBID,
-				})
-				if err != nil {
-					respondErr(w, q.Format(), fmt.Errorf("get album info: save new last.fm data in DB: %w", err))
-					return
+				if biography := external.BiographyText(); biography != "" {
+					info.Biography = &biography
 				}
+				if external.MusicBrainzID != "" {
+					info.LastFMMBID = &external.MusicBrainzID
+				}
+			}
+
+			// Cache both successful lookups and misses to avoid repeated API calls.
+			err = h.DB.Artist().SetInfo(r.Context(), id, repos.SetArtistInfo{
+				Biography:  info.Biography,
+				LastFMURL:  nil,
+				LastFMMBID: info.LastFMMBID,
+			})
+			if err != nil {
+				respondErr(w, q.Format(), fmt.Errorf("get artist info: save TheAudioDB data in DB: %w", err))
+				return
 			}
 		}
 
