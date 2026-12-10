@@ -32,7 +32,8 @@ type Scanner struct {
 
 	scanning      atomic.Bool
 	counter       atomic.Uint32
-	scanStart     atomic.Int64
+	scanStart     time.Time
+	scanStartNanos atomic.Int64
 	fullScanState atomic.Bool
 	fullScan      bool
 
@@ -78,7 +79,7 @@ func (s *Scanner) IsFullScan() bool {
 }
 
 func (s *Scanner) ScanStart() time.Time {
-	n := s.scanStart.Load()
+	n := s.scanStartNanos.Load()
 	if n == 0 {
 		return time.Time{}
 	}
