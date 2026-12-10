@@ -12,6 +12,7 @@ func testClient(server *httptest.Server) *Client {
 	client := New("123")
 	client.baseURL = server.URL + "/api/v1/json"
 	client.httpClient = server.Client()
+	client.requestInterval = 0
 	return client
 }
 
@@ -92,5 +93,49 @@ func TestRequestHandlesRateLimit(t *testing.T) {
 	err := client.request(context.Background(), "artist-mb.php", nil, &result)
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("expected ErrRateLimited, got %v", err)
+	}
+}
+
+
+func TestGetArtistFallsBackToNameSearchWhenMBIDHasNoImage(t *testing.T) {
+	const mbid = "5ec40a2d-9424-4aa4-bafc-3c185053e4c6"
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		switch r.URL.Path {
+		case "/api/v1/json/123/artist-mb.php":
+			_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Michael Stern","strMusicBrainzID":"5ec40a2d-9424-4aa4-bafc-3c185053e4c6","strBiography":"MBID biography"}]}`))
+		case "/api/v1/json/123/search.php":
+			if got := r.URL.Query().Get("s"); got != "Michael Stern" {
+				t.Fatalf("unexpected artist search: %s", got)
+			}
+			_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Michael Stern","strMusicBrainzID":"5ec40a2d-9424-4aa4-bafc-3c185053e4c6","strArtistThumb":"https://r2.theaudiodb.com/images/artist.jpg"}]}`))
+		default:
+			t.Fatalf("unexpected request path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := testClient(server)
+	mbidValue := mbid
+	got, err := client.GetArtist(context.Background(), "Michael Stern", &mbidValue)
+	if err != nil {
+		t.Fatalf("GetArtist returned an error: %v", err)
+	}
+	if requests != 2 {
+		t.Fatalf("expected MBID and name lookup, got %d requests", requests)
+	}
+	if got.ImageURL() != "https://r2.theaudiodb.com/images/artist.jpg" {
+		t.Fatalf("expected image URL from name lookup, got %q", got.ImageURL())
+	}
+	if got.BiographyText() != "MBID biography" {
+		t.Fatalf("expected missing biography to be merged from MBID result, got %q", got.BiographyText())
+	}
+}
+
+
+func TestImageURLAllowsTheAudioDBR2Host(t *testing.T) {
+	if !isAllowedImageURL("https://r2.theaudiodb.com/images/media/artist/thumb/swsxpv1526298270.jpg") {
+		t.Fatal("expected TheAudioDB R2 image host to be allowed")
 	}
 }

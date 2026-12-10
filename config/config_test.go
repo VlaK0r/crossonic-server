@@ -35,6 +35,7 @@ func TestLoad(t *testing.T) {
 		LogLevel:            log.TRACE,
 		ListenBrainzURL:     "https://listenbrainz.example.com",
 		TheAudioDBApiKey:    "audiodbkeytest",
+		TheAudioDBAutoRefreshArtistCovers: true,
 		ScanHidden:          true,
 		FrontendDir:         "/test/frontend",
 		CoverArtPriority:    []string{"embedded", "test.*", "bla.jpg"},
@@ -58,6 +59,7 @@ func TestLoad(t *testing.T) {
 		LogLevel:            log.INFO,
 		ListenBrainzURL:     "https://api.listenbrainz.org",
 		TheAudioDBApiKey:    "123",
+		TheAudioDBAutoRefreshArtistCovers: true,
 		ScanHidden:          false,
 		FrontendDir:         "",
 		CoverArtPriority:    []string{"cover.*", "folder.*", "front.*", "embedded"},
@@ -83,6 +85,7 @@ func TestLoad(t *testing.T) {
 		"LOG_APPEND=true",
 		"LISTENBRAINZ_URL=" + fullConfig.ListenBrainzURL,
 		"THEAUDIODB_API_KEY=" + fullConfig.TheAudioDBApiKey,
+		"THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS=" + strconv.FormatBool(fullConfig.TheAudioDBAutoRefreshArtistCovers),
 		"SCAN_HIDDEN=" + strconv.FormatBool(fullConfig.ScanHidden),
 		"FRONTEND_DIR=" + fullConfig.FrontendDir,
 		"COVER_ART_PRIORITY=" + strings.Join(fullConfig.CoverArtPriority, ","),
@@ -136,6 +139,7 @@ func TestLoad(t *testing.T) {
 			assert.Equal(t, tt.config.LogLevel, conf.LogLevel)
 			assert.Equal(t, tt.config.ListenBrainzURL, conf.ListenBrainzURL)
 			assert.Equal(t, tt.config.TheAudioDBApiKey, conf.TheAudioDBApiKey)
+			assert.Equal(t, tt.config.TheAudioDBAutoRefreshArtistCovers, conf.TheAudioDBAutoRefreshArtistCovers)
 			assert.Equal(t, tt.config.ScanHidden, conf.ScanHidden)
 			assert.Equal(t, tt.config.FrontendDir, conf.FrontendDir)
 			assert.Equal(t, tt.config.CoverArtPriority, conf.CoverArtPriority)
@@ -717,5 +721,28 @@ func assertEqualOrErr[T any](t *testing.T, key string, want, got T, wantErr bool
 		}
 	} else {
 		assert.Equal(t, want, got)
+	}
+}
+
+
+func Test_loadTheAudioDBAutoRefreshArtistCovers(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{"default enabled", "", true, false},
+		{"explicitly enabled", "true", true, false},
+		{"disabled", "false", false, false},
+		{"invalid value", "sometimes", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loadTheAudioDBAutoRefreshArtistCovers(map[string]string{
+				"THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS": tt.value,
+			})
+			assertEqualOrErr(t, "THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS", tt.want, got, tt.wantErr, err)
+		})
 	}
 }

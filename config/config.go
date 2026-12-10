@@ -32,6 +32,7 @@ type Config struct {
 	LogFile             *os.File
 	ListenBrainzURL     string
 	TheAudioDBApiKey    string
+	TheAudioDBAutoRefreshArtistCovers bool
 	ScanHidden          bool
 	FrontendDir         string
 	CoverArtPriority    []string
@@ -122,6 +123,10 @@ func Load(environ []string) (Config, []error) {
 
 	config.ListenBrainzURL = loadListenBrainzURL(env)
 	config.TheAudioDBApiKey = loadTheAudioDBApiKey(env)
+	config.TheAudioDBAutoRefreshArtistCovers, err = loadTheAudioDBAutoRefreshArtistCovers(env)
+	if err != nil {
+		errors = append(errors, err)
+	}
 
 	config.ScanHidden, err = loadScanHidden(env)
 	if err != nil {
@@ -255,6 +260,10 @@ func loadListenBrainzURL(env environment) string {
 
 func loadTheAudioDBApiKey(env environment) string {
 	return optionalString(env, "THEAUDIODB_API_KEY", "123")
+}
+
+func loadTheAudioDBAutoRefreshArtistCovers(env environment) (bool, error) {
+	return boolean(env, "THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS", true)
 }
 
 func loadScanHidden(env environment) (bool, error) {

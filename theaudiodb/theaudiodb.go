@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,10 @@ type Client struct {
 	apiKey     string
 	baseURL    string
 	httpClient *http.Client
+
+	requestMu       sync.Mutex
+	lastRequest     time.Time
+	requestInterval time.Duration
 }
 
 func New(apiKey string) *Client {
@@ -45,9 +50,10 @@ func New(apiKey string) *Client {
 		return nil
 	}
 	return &Client{
-		apiKey:     apiKey,
-		baseURL:    defaultBaseURL,
-		httpClient: httpClient,
+		apiKey:          apiKey,
+		baseURL:         defaultBaseURL,
+		httpClient:      httpClient,
+		requestInterval: 2200 * time.Millisecond,
 	}
 }
 
@@ -110,13 +116,17 @@ type albumResponse struct {
 }
 
 func (c *Client) GetArtist(ctx context.Context, name string, mbid *string) (*Artist, error) {
+	var mbidArtist *Artist
 	if mbid != nil && strings.TrimSpace(*mbid) != "" {
 		var result artistResponse
 		err := c.request(ctx, "artist-mb.php", url.Values{"i": []string{*mbid}}, &result)
 		if err == nil && len(result.Artists) > 0 {
 			artist := result.Artists[0]
 			if artist.MusicBrainzID == "" || strings.EqualFold(artist.MusicBrainzID, *mbid) {
-				return &artist, nil
+				mbidArtist = &artist
+				if artist.ImageURL() != "" {
+					return &artist, nil
+				}
 			}
 		} else if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
@@ -124,11 +134,17 @@ func (c *Client) GetArtist(ctx context.Context, name string, mbid *string) (*Art
 	}
 
 	if strings.TrimSpace(name) == "" {
+		if mbidArtist != nil {
+			return mbidArtist, nil
+		}
 		return nil, ErrNotFound
 	}
 
 	var result artistResponse
 	if err := c.request(ctx, "search.php", url.Values{"s": []string{name}}, &result); err != nil {
+		if errors.Is(err, ErrNotFound) && mbidArtist != nil {
+			return mbidArtist, nil
+		}
 		return nil, err
 	}
 	for i := range result.Artists {
@@ -140,9 +156,39 @@ func (c *Client) GetArtist(ctx context.Context, name string, mbid *string) (*Art
 			!strings.EqualFold(artist.MusicBrainzID, *mbid) {
 			continue
 		}
+		if mbidArtist != nil {
+			mergeMissingArtistFields(artist, mbidArtist)
+		}
 		return artist, nil
 	}
+	if mbidArtist != nil {
+		return mbidArtist, nil
+	}
 	return nil, ErrNotFound
+}
+
+func mergeMissingArtistFields(target, fallback *Artist) {
+	if target.Name == "" {
+		target.Name = fallback.Name
+	}
+	if target.MusicBrainzID == "" {
+		target.MusicBrainzID = fallback.MusicBrainzID
+	}
+	if target.Biography == "" {
+		target.Biography = fallback.Biography
+	}
+	if target.BiographyEN == "" {
+		target.BiographyEN = fallback.BiographyEN
+	}
+	if target.ArtistThumb == "" {
+		target.ArtistThumb = fallback.ArtistThumb
+	}
+	if target.ArtistWideThumb == "" {
+		target.ArtistWideThumb = fallback.ArtistWideThumb
+	}
+	if target.ArtistFanart == "" {
+		target.ArtistFanart = fallback.ArtistFanart
+	}
 }
 
 func (c *Client) GetAlbum(ctx context.Context, name, artist string, mbid *string) (*Album, error) {
@@ -210,6 +256,10 @@ func (c *Client) DownloadImage(ctx context.Context, imageURL string) ([]byte, er
 }
 
 func (c *Client) request(ctx context.Context, endpoint string, params url.Values, target any) error {
+	if err := c.waitForRequest(ctx); err != nil {
+		return err
+	}
+
 	uri := fmt.Sprintf("%s/%s/%s", strings.TrimRight(c.baseURL, "/"), url.PathEscape(c.apiKey), endpoint)
 	parsed, err := url.Parse(uri)
 	if err != nil {
@@ -261,4 +311,29 @@ func isAllowedImageURL(raw string) bool {
 	}
 	host := strings.ToLower(parsed.Hostname())
 	return host == "theaudiodb.com" || strings.HasSuffix(host, ".theaudiodb.com")
+}
+
+
+func (c *Client) waitForRequest(ctx context.Context) error {
+	c.requestMu.Lock()
+	defer c.requestMu.Unlock()
+
+	if c.requestInterval <= 0 || c.lastRequest.IsZero() {
+		c.lastRequest = time.Now()
+		return nil
+	}
+
+	wait := time.Until(c.lastRequest.Add(c.requestInterval))
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+
+	c.lastRequest = time.Now()
+	return nil
 }
