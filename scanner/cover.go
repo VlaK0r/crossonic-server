@@ -25,10 +25,6 @@ type albumCover struct {
 }
 
 func (s *Scanner) runSetAlbumCoverLoop(ctx context.Context, cancel context.CancelFunc) error {
-	if err := s.createCoverDir(); err != nil {
-		return fmt.Errorf("create cover dir: %w", err)
-	}
-
 	var waitGroup sync.WaitGroup
 	var setCoverErr firstError
 	setError := func(err error) {
@@ -38,6 +34,12 @@ func (s *Scanner) runSetAlbumCoverLoop(ctx context.Context, cancel context.Cance
 		setCoverErr.set(err)
 		cancel()
 	}
+	if err := s.createCoverDir(); err != nil {
+		// Still launch workers below: they drain the producer queue while
+		// skipping file operations after cancellation.
+		setError(fmt.Errorf("create cover dir: %w", err))
+	}
+
 	embeddedEnabled := slices.Contains(s.conf.CoverArtPriority, config.CoverArtPriorityEmbedded)
 
 	for range setAlbumCoversWorkerCount {
