@@ -280,7 +280,6 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		var fetchErr error
 		info.Description = nil
 		info.LastFMURL = nil
 		info.LastFMMBID = nil
@@ -303,12 +302,10 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 					info.LastFMMBID = &external.MusicBrainzID
 				}
 			}
-			fetchErr = err
 		}
 
 		// Cache both successful lookups and misses so an unavailable description
 		// does not trigger a request every time the client opens album info.
-		_ = fetchErr
 		err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
 			Description: info.Description,
 			LastFMURL:   nil,
