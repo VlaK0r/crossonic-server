@@ -95,6 +95,28 @@ func (s scrobbleRepository) SetLBSubmittedByUsers(ctx context.Context, users []s
 	})
 }
 
+// SetLBSubmittedScrobbles marks only the exact rows included in a successful
+// ListenBrainz request. New listens that arrive while a batch is being sent
+// remain pending and cannot be accidentally marked as delivered.
+func (s scrobbleRepository) SetLBSubmittedScrobbles(ctx context.Context, scrobbles []*repos.Scrobble) error {
+	return s.tx(ctx, func(s scrobbleRepository) error {
+		return execBatch(scrobbles, func(scrobbles []*repos.Scrobble) error {
+			values := bqb.Optional("")
+			for _, scrobble := range scrobbles {
+				values.Comma("(?,?,?)", scrobble.User, scrobble.SongID, scrobble.Time)
+			}
+			q := bqb.New(`UPDATE scrobbles AS s
+				SET submitted_to_listenbrainz = true
+				FROM (VALUES ?) AS submitted(user_name, song_id, time)
+				WHERE s.user_name = submitted.user_name
+					AND s.song_id = submitted.song_id
+					AND s.time = submitted.time
+					AND s.now_playing = false`, values)
+			return executeQuery(ctx, s.db, q)
+		})
+	})
+}
+
 func (s scrobbleRepository) GetDurationSum(ctx context.Context, user string, start, end time.Time) (repos.DurationMS, error) {
 	q := bqb.New("SELECT COALESCE(SUM(duration_ms), 0) FROM scrobbles WHERE user_name = ? AND duration_ms IS NOT NULL AND now_playing = false AND time >= ? AND time < ?", user, start, end)
 	return getQuery[repos.DurationMS](ctx, s.db, q)

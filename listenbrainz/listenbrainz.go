@@ -347,10 +347,8 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 		}
 	}
 	listensPerUser := make(map[string][]*Listen, len(scrobbles))
+	scrobblesPerUser := make(map[string][]*repos.Scrobble, len(scrobbles))
 	for _, s := range scrobbles {
-		if _, ok := listensPerUser[s.User]; !ok {
-			listensPerUser[s.User] = make([]*Listen, 0, 10)
-		}
 		song := songMap[s.SongID]
 		if song == nil {
 			continue
@@ -368,9 +366,9 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 			TrackNumber: song.TrackNumber,
 			Duration:    &duration,
 		})
+		scrobblesPerUser[s.User] = append(scrobblesPerUser[s.User], s)
 	}
 
-	successfulUsernames := make([]string, 0, len(listensPerUser))
 	var count int
 	for user, listens := range listensPerUser {
 		con, err := l.GetListenbrainzConnection(ctx, user)
@@ -380,16 +378,16 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 		if !con.Scrobble {
 			continue
 		}
-		err = l.SubmitImport(ctx, con, listens, "")
-		if err != nil {
-			return fmt.Errorf("submit missing listenbrainz scrobbles: submit: %w", err)
+		if err := l.SubmitImport(ctx, con, listens, ""); err != nil {
+			return fmt.Errorf("submit missing listenbrainz scrobbles: submit for user %s: %w", user, err)
 		}
-		successfulUsernames = append(successfulUsernames, user)
+
+		// Confirm only the exact listens just submitted, so concurrently arriving
+		// records remain pending for the next worker pass.
+		if err := l.db.Scrobble().SetLBSubmittedScrobbles(ctx, scrobblesPerUser[user]); err != nil {
+			return fmt.Errorf("submit missing listenbrainz scrobbles: set submitted status for user %s: %w", user, err)
+		}
 		count += len(listens)
-	}
-	err = l.db.Scrobble().SetLBSubmittedByUsers(context.Background(), successfulUsernames)
-	if err != nil {
-		return fmt.Errorf("submit missing listenbrainz scrobbles: set submitted status in db: %w", err)
 	}
 
 	log.Tracef("Submitted %d/%d unsubmitted listens to ListenBrainz", count, len(scrobbles))
