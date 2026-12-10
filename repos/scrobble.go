@@ -53,6 +53,7 @@ type ScrobbleRepository interface {
 
 	FindUnsubmittedLBScrobbles(ctx context.Context) ([]*Scrobble, error)
 	SetLBSubmittedByUsers(ctx context.Context, users []string) error
+	SetLBSubmittedScrobbles(ctx context.Context, scrobbles []*Scrobble) error
 
 	GetDurationSum(ctx context.Context, user string, start, end time.Time) (DurationMS, error)
 	GetDistinctSongCount(ctx context.Context, user string, start, end time.Time) (int, error)

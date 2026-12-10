@@ -15,6 +15,7 @@ type ScrobbleRepository struct {
 	GetNowPlayingSongsMock        func(ctx context.Context, include repos.IncludeSongInfo) ([]*repos.NowPlayingSong, error)
 	FindUnsubmittedLBScrobbleMock func(ctx context.Context) ([]*repos.Scrobble, error)
 	SetLBSubmittedByUsersMock     func(ctx context.Context, users []string) error
+	SetLBSubmittedScrobblesMock   func(ctx context.Context, scrobbles []*repos.Scrobble) error
 	GetDurationSumMock            func(ctx context.Context, user string, start, end time.Time) (repos.DurationMS, error)
 	GetDistinctSongCountMock      func(ctx context.Context, user string, start, end time.Time) (int, error)
 	GetDistinctAlbumCountMock     func(ctx context.Context, user string, start, end time.Time) (int, error)
@@ -68,6 +69,13 @@ func (s ScrobbleRepository) FindUnsubmittedLBScrobbles(ctx context.Context) ([]*
 func (s ScrobbleRepository) SetLBSubmittedByUsers(ctx context.Context, users []string) error {
 	if s.SetLBSubmittedByUsersMock != nil {
 		return s.SetLBSubmittedByUsersMock(ctx, users)
+	}
+	panic("not implemented")
+}
+
+func (s ScrobbleRepository) SetLBSubmittedScrobbles(ctx context.Context, scrobbles []*repos.Scrobble) error {
+	if s.SetLBSubmittedScrobblesMock != nil {
+		return s.SetLBSubmittedScrobblesMock(ctx, scrobbles)
 	}
 	panic("not implemented")
 }

@@ -31,6 +31,7 @@ type ListenBrainz struct {
 	periodicStarted bool
 	closed          bool
 	periodicWG      sync.WaitGroup
+	wake             chan struct{}
 }
 
 type Listen struct {
@@ -77,6 +78,7 @@ func New(db repos.DB, conf config.Config) *ListenBrainz {
 	return &ListenBrainz{
 		db:     db,
 		config: conf,
+		wake:   make(chan struct{}, 1),
 	}
 }
 
@@ -141,6 +143,31 @@ func (l *ListenBrainz) SubmitPlayingNow(ctx context.Context, con Connection, lis
 		return fmt.Errorf("submit playing now: %w", err)
 	}
 	return nil
+}
+
+// DeletePlayingNow clears this Crossonic player's temporary ListenBrainz
+// notification when playback is paused, stopped, or replaced.
+func (l *ListenBrainz) DeletePlayingNow(ctx context.Context, con Connection, client string) error {
+	if !con.Scrobble {
+		return ErrDisabled
+	}
+	request := struct {
+		Client string `json:"client,omitempty"`
+	}{Client: client}
+	_, err := listenBrainzRequest[any](ctx, l.config.ListenBrainzURL, "/1/playing-now/delete", http.MethodPost, con.Token, request)
+	if err != nil {
+		return fmt.Errorf("delete playing now: %w", err)
+	}
+	return nil
+}
+
+// Wake requests an immediate retry of pending ListenBrainz submissions.
+// The buffered channel coalesces bursts of completed listens into one sync.
+func (l *ListenBrainz) Wake() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (l *ListenBrainz) SubmitSingle(ctx context.Context, con Connection, listen *Listen, mediaPlayer string) error {
@@ -320,10 +347,8 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 		}
 	}
 	listensPerUser := make(map[string][]*Listen, len(scrobbles))
+	scrobblesPerUser := make(map[string][]*repos.Scrobble, len(scrobbles))
 	for _, s := range scrobbles {
-		if _, ok := listensPerUser[s.User]; !ok {
-			listensPerUser[s.User] = make([]*Listen, 0, 10)
-		}
 		song := songMap[s.SongID]
 		if song == nil {
 			continue
@@ -341,9 +366,9 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 			TrackNumber: song.TrackNumber,
 			Duration:    &duration,
 		})
+		scrobblesPerUser[s.User] = append(scrobblesPerUser[s.User], s)
 	}
 
-	successfulUsernames := make([]string, 0, len(listensPerUser))
 	var count int
 	for user, listens := range listensPerUser {
 		con, err := l.GetListenbrainzConnection(ctx, user)
@@ -353,16 +378,16 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 		if !con.Scrobble {
 			continue
 		}
-		err = l.SubmitImport(ctx, con, listens, "")
-		if err != nil {
-			return fmt.Errorf("submit missing listenbrainz scrobbles: submit: %w", err)
+		if err := l.SubmitImport(ctx, con, listens, ""); err != nil {
+			return fmt.Errorf("submit missing listenbrainz scrobbles: submit for user %s: %w", user, err)
 		}
-		successfulUsernames = append(successfulUsernames, user)
+
+		// Confirm only the exact listens just submitted, so concurrently arriving
+		// records remain pending for the next worker pass.
+		if err := l.db.Scrobble().SetLBSubmittedScrobbles(ctx, scrobblesPerUser[user]); err != nil {
+			return fmt.Errorf("submit missing listenbrainz scrobbles: set submitted status for user %s: %w", user, err)
+		}
 		count += len(listens)
-	}
-	err = l.db.Scrobble().SetLBSubmittedByUsers(context.Background(), successfulUsernames)
-	if err != nil {
-		return fmt.Errorf("submit missing listenbrainz scrobbles: set submitted status in db: %w", err)
 	}
 
 	log.Tracef("Submitted %d/%d unsubmitted listens to ListenBrainz", count, len(scrobbles))
@@ -393,28 +418,42 @@ func (l *ListenBrainz) startPeriodicSync(
 
 	go func() {
 		defer l.periodicWG.Done()
+
+		ticker := time.NewTicker(period)
+		defer ticker.Stop()
+
+		submitPending := func() {
+			if err := submitMissingListens(ctx); err != nil && ctx.Err() == nil {
+				log.Error(err)
+			}
+		}
+		syncFeedback := func() {
+			if err := syncSongFeedback(ctx); err != nil && ctx.Err() == nil {
+				log.Error(err)
+			}
+		}
+
+		// Run both maintenance tasks once on startup.
+		submitPending()
+		if ctx.Err() != nil {
+			return
+		}
+		syncFeedback()
+
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			default:
-			}
-
-			if err := submitMissingListens(ctx); err != nil {
-				log.Error(err)
-			}
-			if ctx.Err() != nil {
-				return
-			}
-
-			if err := syncSongFeedback(ctx); err != nil {
-				log.Error(err)
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(period):
+			case <-l.wake:
+				// A newly stored scrobble only wakes scrobble delivery. Do not
+				// trigger the broader favorites synchronization on every track.
+				submitPending()
+			case <-ticker.C:
+				submitPending()
+				if ctx.Err() != nil {
+					return
+				}
+				syncFeedback()
 			}
 		}
 	}()
