@@ -20,7 +20,6 @@ import (
 	"github.com/juho05/crossonic-server/theaudiodb"
 )
 
-const artistCoverRefreshInterval = 7 * time.Second
 
 func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 	flags := flag.NewFlagSet("refresh-artist-covers", flag.ContinueOnError)
@@ -73,7 +72,6 @@ func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 		notFound     int
 		updated      int
 		failed       int
-		requested    int
 	)
 
 	for _, artist := range selected {
@@ -91,12 +89,6 @@ func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 			continue
 		}
 
-		if requested > 0 {
-			// A lookup can make multiple API requests (MusicBrainz ID and name fallback).
-			// Seven seconds between artists keeps even fallback-heavy batches below the free API limit.
-			time.Sleep(artistCoverRefreshInterval)
-		}
-		requested++
 
 		info, err := api.GetArtist(ctx, artist.Name, artist.MusicBrainzID)
 		if err != nil {
