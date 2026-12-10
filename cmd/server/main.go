@@ -99,23 +99,21 @@ func run(conf config.Config) error {
 			if !errors.Is(scanErr, context.Canceled) {
 				log.Errorf("scan media: %s", scanErr)
 			}
-			return
-		}
-		if backgroundCtx.Err() != nil {
-			return
-		}
-
-		if conf.TheAudioDBAutoRefreshArtistCovers {
-			log.Info("Starting automatic TheAudioDB artist cover refresh...")
-			backgroundWG.Add(1)
-			go func() {
-				defer backgroundWG.Done()
-				artistcovers.RunPeriodicRefresh(backgroundCtx, db, conf, audioDB, coverCache)
-			}()
-		} else {
-			log.Info("Automatic TheAudioDB artist cover refresh is disabled by configuration.")
+		} else if backgroundCtx.Err() == nil {
+			if conf.TheAudioDBAutoRefreshArtistCovers {
+				log.Info("Starting automatic TheAudioDB artist cover refresh...")
+				backgroundWG.Add(1)
+				go func() {
+					defer backgroundWG.Done()
+					artistcovers.RunPeriodicRefresh(backgroundCtx, db, conf, audioDB, coverCache)
+				}()
+			} else {
+				log.Info("Automatic TheAudioDB artist cover refresh is disabled by configuration.")
+			}
 		}
 
+		// ListenBrainz synchronization is independent of the media scan result.
+		// Keep the previous behavior and start it after the initial scan attempt.
 		if backgroundCtx.Err() == nil {
 			lBrainz.StartPeriodicSync(3 * time.Hour)
 		}
