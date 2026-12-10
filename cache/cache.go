@@ -47,19 +47,21 @@ func New(cacheDir string, maxSize int64, maxUnusedTime time.Duration) (*Cache, e
 	if err != nil {
 		return nil, fmt.Errorf("new cache: %w", err)
 	}
+	// Finish the initial cleanup before returning the cache. Running it in
+	// the background could race with an immediate caller-triggered cleanup.
+	c.clean()
+
 	ticker := time.NewTicker(5 * time.Minute)
 	go func() {
-		c.clean()
-	loop:
 		for {
 			select {
 			case <-closeFn:
-				break loop
+				ticker.Stop()
+				return
 			case <-ticker.C:
 				c.clean()
 			}
 		}
-		ticker.Stop()
 	}()
 	return c, nil
 }
