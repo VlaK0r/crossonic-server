@@ -1,7 +1,6 @@
 package theaudiodb
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -252,13 +251,4 @@ func isAllowedImageURL(raw string) bool {
 	}
 	host := strings.ToLower(parsed.Hostname())
 	return host == "theaudiodb.com" || strings.HasSuffix(host, ".theaudiodb.com")
-}
-
-// DecodeImage is kept here to make it straightforward to validate image bytes
-// before they are persisted by the HTTP handler.
-func DecodeImage(data []byte) (io.Reader, error) {
-	if len(data) == 0 {
-		return nil, fmt.Errorf("empty image data")
-	}
-	return bytes.NewReader(data), nil
 }
