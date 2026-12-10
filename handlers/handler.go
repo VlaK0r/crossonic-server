@@ -12,10 +12,10 @@ import (
 	"github.com/juho05/crossonic-server/cache"
 	"github.com/juho05/crossonic-server/config"
 	"github.com/juho05/crossonic-server/ffmpeg"
-	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/crossonic-server/scanner"
+	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/log"
 )
 
