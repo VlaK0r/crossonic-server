@@ -36,4 +36,4 @@ jobs:
           cache: true
 
       - name: Run unit tests and compile server handlers
-        run: go test ./theaudiodb ./config ./handlers/responses ./handlers ./cmd/server
+        run: go test ./theaudiodb ./config ./handlers/responses ./handlers ./cmd/server ./cmd/admin
