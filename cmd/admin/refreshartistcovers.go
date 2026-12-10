@@ -92,8 +92,8 @@ func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 		}
 
 		if requested > 0 {
-			// A lookup can make two API requests (MusicBrainz ID, then name).
-			// Five seconds between artists keeps the batch below the free API limit.
+			// A lookup can make multiple API requests (MusicBrainz ID and name fallback).
+			// Seven seconds between artists keeps even fallback-heavy batches below the free API limit.
 			time.Sleep(artistCoverRefreshInterval)
 		}
 		requested++
@@ -111,6 +111,19 @@ func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 		}
 
 		imageURL := info.ImageURL()
+		if imageURL == "" && artist.MusicBrainzID != nil && strings.TrimSpace(*artist.MusicBrainzID) != "" {
+			// A MusicBrainz match can exist without artwork. Try TheAudioDB's exact-name
+			// search as a second chance before deciding that no image is available.
+			fallback, fallbackErr := api.GetArtist(ctx, artist.Name, nil)
+			if fallbackErr == nil {
+				info = fallback
+				imageURL = info.ImageURL()
+			} else if !errors.Is(fallbackErr, theaudiodb.ErrNotFound) {
+				fmt.Printf("ERROR fallback lookup %s (%s): %v\n", artist.Name, artist.ID, fallbackErr)
+				failed++
+				continue
+			}
+		}
 		if imageURL == "" {
 			fmt.Printf("NO IMAGE in TheAudioDB: %s (%s)\n", artist.Name, artist.ID)
 			notFound++
