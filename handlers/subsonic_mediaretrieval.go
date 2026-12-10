@@ -375,6 +375,11 @@ func (h *Handler) handleGetCoverArt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if err := os.MkdirAll(coverDir, 0755); err != nil {
+			respondErr(w, q.Format(), fmt.Errorf("get cover art: create cover directory: %w", err))
+			return
+		}
+
 		notFoundMarker := filepath.Join(coverDir, ".theaudiodb-not-found", id)
 		if hasRecentNotFoundMarker(notFoundMarker) {
 			respondNotFoundErr(w, q.Format(), "")
