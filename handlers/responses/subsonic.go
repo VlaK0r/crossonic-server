@@ -84,8 +84,11 @@ type NowPlaying struct {
 
 type NowPlayingEntry struct {
 	*Song
-	Username   string `xml:"username,attr" json:"username"`
-	MinutesAgo int    `xml:"minutesAgo,attr" json:"minutesAgo"`
+	Username     string   `xml:"username,attr" json:"username"`
+	MinutesAgo   int      `xml:"minutesAgo,attr" json:"minutesAgo"`
+	State        *string  `xml:"state,attr,omitempty" json:"state,omitempty"`
+	PositionMs   *int64   `xml:"positionMs,attr,omitempty" json:"positionMs,omitempty"`
+	PlaybackRate *float64 `xml:"playbackRate,attr,omitempty" json:"playbackRate,omitempty"`
 }
 
 type SearchResult3 struct {

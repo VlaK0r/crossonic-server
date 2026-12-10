@@ -31,6 +31,7 @@ func (h *Handler) registerSubsonicRoutes(r chi.Router) {
 	registerRoute(r, "/stream", h.handleStream)
 	registerRoute(r, "/download", h.handleDownload)
 	registerRoute(r, "/scrobble", h.handleScrobble)
+	registerRoute(r, "/reportPlayback", h.handleReportPlayback)
 	registerRoute(r, "/getNowPlaying", h.handleGetNowPlaying)
 	registerRoute(r, "/search2", h.handleSearch(false))
 	registerRoute(r, "/search3", h.handleSearch(true))

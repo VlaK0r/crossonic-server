@@ -38,6 +38,9 @@ type Handler struct {
 	authFailuresLock sync.RWMutex
 	authCleanupStop  chan struct{}
 
+	playbackReportsMu sync.Mutex
+	playbackReports   map[string]*reportedPlayback
+
 	// dummyEncryptedPassword holds a decoy encrypted password used to perform
 	// the same cryptographic work for non-existent users as for real ones,
 	// preventing username enumeration via timing analysis (see dummyTokenAuth).
@@ -57,6 +60,7 @@ func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz
 		startedAt:       time.Now(),
 		authFailures:    make(map[string][]time.Time),
 		authCleanupStop: make(chan struct{}),
+		playbackReports: make(map[string]*reportedPlayback),
 	}
 	var err error
 	h.dummyEncryptedPassword, err = repos.EncryptPassword("dummy-password", conf.EncryptionKey)

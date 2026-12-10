@@ -30,6 +30,7 @@ func (h *Handler) handleGetOpenSubsonicExtensions(w http.ResponseWriter, r *http
 		responses.OpenSubsonicExtension{Name: "transcodeOffset", Versions: []int{1}},
 		responses.OpenSubsonicExtension{Name: "songLyrics", Versions: []int{1}},
 		responses.OpenSubsonicExtension{Name: "apiKeyAuthentication", Versions: []int{1}},
+		responses.OpenSubsonicExtension{Name: "playbackReport", Versions: []int{1}},
 	}
 	res.EncodeOrLog(w, q.Format())
 }

@@ -216,13 +216,40 @@ func (h *Handler) handleGetNowPlaying(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries := util.Map(dbSongs, func(s *repos.NowPlayingSong) *responses.NowPlayingEntry {
-		return &responses.NowPlayingEntry{
+	now := time.Now()
+	reported := h.activePlaybackReports(now)
+	reportedUsers := make(map[string]bool, len(reported))
+	for _, p := range reported {
+		reportedUsers[p.user] = true
+	}
+
+	entries := make([]*responses.NowPlayingEntry, 0, len(dbSongs)+len(reported))
+	for _, s := range dbSongs {
+		// Prefer the richer OpenSubsonic playbackReport state over the legacy
+		// scrobble(submission=false) row for the same user.
+		if reportedUsers[s.User] {
+			continue
+		}
+		entries = append(entries, &responses.NowPlayingEntry{
 			Song:       responses.NewSong(s.CompleteSong, h.Config),
 			Username:   s.User,
-			MinutesAgo: int(time.Since(s.Time).Minutes()),
-		}
-	})
+			MinutesAgo: int(now.Sub(s.Time).Minutes()),
+		})
+	}
+
+	for _, p := range reported {
+		state := p.state
+		positionMs := p.position.Milliseconds()
+		playbackRate := p.playbackRate
+		entries = append(entries, &responses.NowPlayingEntry{
+			Song:         responses.NewSong(p.song, h.Config),
+			Username:     p.user,
+			MinutesAgo:   int(now.Sub(p.updatedAt).Minutes()),
+			State:        &state,
+			PositionMs:   &positionMs,
+			PlaybackRate: &playbackRate,
+		})
+	}
 
 	res := responses.New()
 	res.NowPlaying = &responses.NowPlaying{
