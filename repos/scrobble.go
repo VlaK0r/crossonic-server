@@ -27,6 +27,7 @@ type NowPlayingSong struct {
 type ScrobbleTopSong struct {
 	*CompleteSong
 	TotalDuration DurationMS `db:"total_duration_ms"`
+	PlayCount     int        `db:"play_count"`
 }
 
 // params

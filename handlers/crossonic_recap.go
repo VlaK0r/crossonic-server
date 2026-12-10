@@ -81,6 +81,7 @@ func (h *Handler) handleGetTopSongsRecap(w http.ResponseWriter, r *http.Request)
 		return &responses.TopSongsRecapSong{
 			Song:            responses.NewSong(s.CompleteSong, h.Config),
 			TotalDurationMS: s.TotalDuration.Millis(),
+			PlayCount:       s.PlayCount,
 		}
 	})
 

@@ -119,8 +119,8 @@ func (s scrobbleRepository) GetDistinctArtistCount(ctx context.Context, user str
 
 func (s scrobbleRepository) GetTopSongsByDuration(ctx context.Context, user string, start, end time.Time, paginate repos.Paginate, include repos.IncludeSongInfo) ([]*repos.ScrobbleTopSong, error) {
 	q := bqb.New(`
-		SELECT s.total_duration_ms, ? FROM songs INNER JOIN (
-			SELECT SUM(scrobbles.duration_ms) as total_duration_ms, songs.id AS song_id FROM scrobbles INNER JOIN songs ON scrobbles.song_id = songs.id
+		SELECT s.total_duration_ms, s.play_count, ? FROM songs INNER JOIN (
+			SELECT SUM(scrobbles.duration_ms) as total_duration_ms, COUNT(*) AS play_count, songs.id AS song_id FROM scrobbles INNER JOIN songs ON scrobbles.song_id = songs.id
 			WHERE scrobbles.user_name = ? AND scrobbles.now_playing = false AND scrobbles.time >= ? AND scrobbles.time < ?
 			GROUP BY songs.id
 		) AS s ON songs.id = s.song_id ?
