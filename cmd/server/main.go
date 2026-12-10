@@ -15,6 +15,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/juho05/crossonic-server"
+	"github.com/juho05/crossonic-server/artistcovers"
 	"github.com/juho05/crossonic-server/cache"
 	"github.com/juho05/crossonic-server/config"
 	"github.com/juho05/crossonic-server/ffmpeg"
@@ -77,15 +78,21 @@ func run(conf config.Config) error {
 	lBrainz := listenbrainz.New(db, conf)
 	defer lBrainz.Close()
 
+	audioDB := theaudiodb.New(conf.TheAudioDBApiKey)
+
+	refreshCtx, cancelRefresh := context.WithCancel(context.Background())
+	defer cancelRefresh()
+
 	go func() {
-		err = mediaScanner.Scan(db, false)
-		if err != nil {
-			log.Errorf("scan media: %s", err)
+		scanErr := mediaScanner.Scan(db, false)
+		if scanErr != nil {
+			log.Errorf("scan media: %s", scanErr)
+		} else {
+			log.Info("Starting automatic TheAudioDB artist cover refresh...")
+			go artistcovers.RunPeriodicRefresh(refreshCtx, db, conf, audioDB, coverCache)
 		}
 		lBrainz.StartPeriodicSync(3 * time.Hour)
 	}()
-
-	audioDB := theaudiodb.New(conf.TheAudioDBApiKey)
 
 	handler, err := handlers.New(conf, db, mediaScanner, lBrainz, audioDB, transcoder, transcodeCache, coverCache)
 	defer handler.Close()
@@ -120,6 +127,7 @@ func run(conf config.Config) error {
 		<-sigint
 		timeout, cancelTimeout := context.WithTimeout(context.Background(), 5*time.Second)
 		log.Info("Shutting down...")
+		cancelRefresh()
 		if lBrainz != nil {
 			_ = lBrainz.Close()
 		}
