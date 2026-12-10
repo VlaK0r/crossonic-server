@@ -20,7 +20,7 @@ import (
 	"github.com/juho05/crossonic-server/theaudiodb"
 )
 
-const artistCoverRefreshInterval = 5 * time.Second
+const artistCoverRefreshInterval = 7 * time.Second
 
 func refreshArtistCovers(args []string, db repos.DB, conf config.Config) error {
 	flags := flag.NewFlagSet("refresh-artist-covers", flag.ContinueOnError)
