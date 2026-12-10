@@ -54,7 +54,7 @@ func run(args []string, conf config.Config) error {
 		err = refreshArtistCovers(args, db, conf)
 	default:
 		fmt.Println("Unknown command")
-		fmt.Println("USAGE:", args[0], "<command>\n\nCOMMANDS:\n  gen-encryption-key\n  users\n  remove-crossonic-metadata")
+		fmt.Println("USAGE:", args[0], "<command>\n\nCOMMANDS:\n  gen-encryption-key\n  users\n  remove-crossonic-metadata\n  refresh-artist-covers")
 		os.Exit(1)
 	}
 
