@@ -93,7 +93,7 @@ type song struct {
 	musicFolderID int
 }
 
-func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
+func (s *Scanner) runSaveSongsLoop(ctx context.Context, cancel context.CancelFunc) error {
 	songs := make([]*mediaFile, 0, songQueueBatchSize)
 
 	updateSongFiles := make(chan *song, updateSongFilesWorkerCount)
@@ -126,6 +126,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 
 				if err := s.setCrossonicID(song.path, *song.id); err != nil {
 					updateSongFilesErr.set(fmt.Errorf("write crossonic id to file: %w", err))
+					cancel()
 					continue
 				}
 
@@ -134,6 +135,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 						if strings.HasPrefix(key, *song.id) {
 							if err := s.transcodeCache.DeleteObject(key); err != nil {
 								updateSongFilesErr.set(fmt.Errorf("clear cache for song %s: %w", *song.id, err))
+								cancel()
 								break
 							}
 						}
@@ -153,6 +155,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 		if len(songs) == songQueueBatchSize {
 			if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
 				updateSongFilesErr.set(err)
+				cancel()
 				return fmt.Errorf("create or update songs: %w", err)
 			}
 			songs = songs[:0]
@@ -162,6 +165,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 	if updateSongFilesErr.get() == nil {
 		if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
 			updateSongFilesErr.set(err)
+			cancel()
 			return fmt.Errorf("create or update songs: %w", err)
 		}
 	}
