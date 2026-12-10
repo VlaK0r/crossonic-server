@@ -87,9 +87,11 @@ func run(conf config.Config) error {
 		scanErr := mediaScanner.Scan(db, false)
 		if scanErr != nil {
 			log.Errorf("scan media: %s", scanErr)
-		} else {
+		} else if conf.TheAudioDBAutoRefreshArtistCovers {
 			log.Info("Starting automatic TheAudioDB artist cover refresh...")
 			go artistcovers.RunPeriodicRefresh(refreshCtx, db, conf, audioDB, coverCache)
+		} else {
+			log.Info("Automatic TheAudioDB artist cover refresh is disabled by configuration.")
 		}
 		lBrainz.StartPeriodicSync(3 * time.Hour)
 	}()
