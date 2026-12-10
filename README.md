@@ -29,7 +29,7 @@ Follow the [installation guide](https://crossonic.org/server/install).
   - Scrobbling
   - Two-way favorites sync
   - Configurable for each user
-- Fetch artist images and biographies from [last.fm](https://last.fm)
+- Fetch artist images, artist biographies, and album descriptions from [TheAudioDB](https://www.theaudiodb.com)
 - On-the-fly transcoding and caching
   - Configurable `format=` and `maxBitRate=` parameters
   - `raw`, `mp3`, `opus`, `vorbis`
@@ -37,7 +37,7 @@ Follow the [installation guide](https://crossonic.org/server/install).
 - Proper handling of different release versions
 - Compatible with your favorite (Open)Subsonic clients
 
-## Documentation
+TheAudioDB's free API key is used by default. Override it with `THEAUDIODB_API_KEY` when needed. The free API is limited to 30 requests per minute.\n\n## Documentation
 
 All documentation can be found on the [Crossonic website](https://crossonic.org/server).
 
