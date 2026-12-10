@@ -31,6 +31,7 @@ type Handler struct {
 	TranscodeCache *cache.Cache
 
 	Config config.Config
+	startedAt time.Time
 
 	// user -> timestamps of failed logins
 	authFailures     map[string][]time.Time
@@ -53,6 +54,7 @@ func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz
 		TranscodeCache:  transcodeCache,
 		CoverCache:      coverCache,
 		Config:          conf,
+		startedAt:       time.Now(),
 		authFailures:    make(map[string][]time.Time),
 		authCleanupStop: make(chan struct{}),
 	}

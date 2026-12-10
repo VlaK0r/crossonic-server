@@ -13,6 +13,7 @@ type UserRepository struct {
 	FindAllMock                      func(ctx context.Context) ([]*repos.User, error)
 	FindByNameMock                   func(ctx context.Context, name string) (*repos.User, error)
 	UpdateMock                       func(ctx context.Context, name string, params repos.UpdateUserParams) error
+	SetAdminMock                     func(ctx context.Context, name string, isAdmin bool) error
 	DeleteByNameMock                 func(ctx context.Context, name string) error
 	CreateAPIKeyMock                 func(ctx context.Context, user, name string) (string, error)
 	FindAPIKeysMock                  func(ctx context.Context, user string) ([]*repos.APIKey, error)
@@ -58,6 +59,13 @@ func (u UserRepository) FindByName(ctx context.Context, name string) (*repos.Use
 func (u UserRepository) Update(ctx context.Context, name string, params repos.UpdateUserParams) error {
 	if u.UpdateMock != nil {
 		return u.UpdateMock(ctx, name, params)
+	}
+	panic("not implemented")
+}
+
+func (u UserRepository) SetAdmin(ctx context.Context, name string, isAdmin bool) error {
+	if u.SetAdminMock != nil {
+		return u.SetAdminMock(ctx, name, isAdmin)
 	}
 	panic("not implemented")
 }

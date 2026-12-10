@@ -25,7 +25,7 @@ func (u userRepository) Create(ctx context.Context, name, password string) error
 	if err != nil {
 		return repos.NewError("hash password", repos.ErrGeneral, err)
 	}
-	q := bqb.New("INSERT INTO users (name, encrypted_password, hashed_password) VALUES (?, ?, ?)", name, encryptedPassword, hashedPassword)
+	q := bqb.New("INSERT INTO users (name, encrypted_password, hashed_password, is_admin) VALUES (?, ?, ?, NOT EXISTS (SELECT 1 FROM users))", name, encryptedPassword, hashedPassword)
 	return executeQuery(ctx, u.db, q)
 }
 
@@ -106,8 +106,45 @@ func (u userRepository) Update(ctx context.Context, name string, params repos.Up
 	return executeQueryExpectAffectedRows(ctx, u.db, q)
 }
 
+func (u userRepository) SetAdmin(ctx context.Context, name string, isAdmin bool) error {
+	return u.tx(ctx, func(u userRepository) error {
+		user, err := u.FindByName(ctx, name)
+		if err != nil {
+			return err
+		}
+		if user.IsAdmin == isAdmin {
+			return nil
+		}
+		if !isAdmin {
+			adminCount, err := getQuery[int](ctx, u.db, bqb.New("SELECT COUNT(*) FROM users WHERE is_admin = TRUE"))
+			if err != nil {
+				return err
+			}
+			if adminCount <= 1 {
+				return fmt.Errorf("cannot remove the last server administrator")
+			}
+		}
+		return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("UPDATE users SET is_admin = ? WHERE name = ?", isAdmin, name))
+	})
+}
+
 func (u userRepository) DeleteByName(ctx context.Context, name string) error {
-	return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("DELETE FROM users WHERE name = ?", name))
+	return u.tx(ctx, func(u userRepository) error {
+		user, err := u.FindByName(ctx, name)
+		if err != nil {
+			return err
+		}
+		if user.IsAdmin {
+			adminCount, err := getQuery[int](ctx, u.db, bqb.New("SELECT COUNT(*) FROM users WHERE is_admin = TRUE"))
+			if err != nil {
+				return err
+			}
+			if adminCount <= 1 {
+				return fmt.Errorf("cannot delete the last server administrator")
+			}
+		}
+		return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("DELETE FROM users WHERE name = ?", name))
+	})
 }
 
 func (u userRepository) CreateAPIKey(ctx context.Context, user, name string) (string, error) {

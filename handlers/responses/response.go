@@ -68,6 +68,7 @@ type Response struct {
 	ListenBrainzConfig *ListenBrainzConfig `xml:"listenBrainzConfig,omitempty" json:"listenBrainzConfig,omitempty"`
 	Recap              *Recap              `xml:"recap,omitempty" json:"recap,omitempty"`
 	TopSongsRecap      *TopSongsRecap      `xml:"topSongsRecap,omitempty" json:"topSongsRecap,omitempty"`
+	ServerStats        *ServerStats        `xml:"serverStats,omitempty" json:"serverStats,omitempty"`
 	AppearsOn          *AppearsOn          `xml:"appearsOn,omitempty" json:"appearsOn,omitempty"`
 	Songs              *Songs              `xml:"songs,omitempty" json:"songs,omitempty"`
 	AlbumVersions      *AlbumVersions      `xml:"albumVersions,omitempty" json:"albumVersions,omitempty"`

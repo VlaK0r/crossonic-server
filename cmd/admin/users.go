@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/juho05/crossonic-server/config"
@@ -20,7 +21,11 @@ func usersList(db repos.DB) error {
 	}
 	fmt.Printf("Users (%d):\n", len(users))
 	for _, u := range users {
-		fmt.Println("  -", u.Name)
+		suffix := ""
+		if u.IsAdmin {
+			suffix = " (admin)"
+		}
+		fmt.Println("  -", u.Name+suffix)
 	}
 	return nil
 }
@@ -127,6 +132,21 @@ func usersDelete(args []string, db repos.DB) error {
 		return err
 	}
 	fmt.Printf("Deleted user '%s'.\n", args[3])
+	return nil
+}
+
+func usersSetAdmin(args []string, db repos.DB) error {
+	if len(args) < 5 {
+		return fmt.Errorf("USAGE: %s users set-admin <name> <true|false>", args[0])
+	}
+	isAdmin, err := strconv.ParseBool(args[4])
+	if err != nil {
+		return fmt.Errorf("invalid admin value %q: expected true or false", args[4])
+	}
+	if err := db.User().SetAdmin(context.Background(), args[3], isAdmin); err != nil {
+		return fmt.Errorf("update administrator role: %w", err)
+	}
+	fmt.Printf("Updated administrator role for '%s': %t\n", args[3], isAdmin)
 	return nil
 }
 
@@ -256,7 +276,7 @@ func usersApiKeysDelete(args []string, db repos.DB) error {
 
 func users(args []string, db repos.DB, conf config.Config) error {
 	if len(args) < 3 {
-		fmt.Println("USAGE:", args[0], "users <command>\n\nCOMMANDS:\n  create\n  list\n  update\n  api-keys\n  delete")
+		fmt.Println("USAGE:", args[0], "users <command>\n\nCOMMANDS:\n  create\n  list\n  update\n  set-admin\n  api-keys\n  delete")
 		os.Exit(1)
 	}
 	var err error
@@ -267,6 +287,8 @@ func users(args []string, db repos.DB, conf config.Config) error {
 		err = usersCreate(args, db, conf)
 	case "update":
 		err = usersUpdate(args, db)
+	case "set-admin":
+		err = usersSetAdmin(args, db)
 	case "api-keys":
 		err = usersApiKeys(args, db)
 	case "delete":

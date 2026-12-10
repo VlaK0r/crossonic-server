@@ -9,6 +9,7 @@ type User struct {
 	Name              string  `db:"name"`
 	EncryptedPassword []byte  `db:"encrypted_password"`
 	HashedPassword    *string `db:"hashed_password"`
+	IsAdmin           bool    `db:"is_admin"`
 
 	ListenBrainzUsername       *string `db:"listenbrainz_username"`
 	EncryptedListenBrainzToken []byte  `db:"encrypted_listenbrainz_token"`
@@ -61,6 +62,7 @@ type UserRepository interface {
 	// Update updates the specified properties of the user.
 	// If no user with the name is found, ErrNotFound will be returned.
 	Update(ctx context.Context, name string, params UpdateUserParams) error
+	SetAdmin(ctx context.Context, name string, isAdmin bool) error
 
 	// DeleteByName deletes the user with the provided name.
 	// Returns an error if no user was found.

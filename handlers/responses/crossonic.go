@@ -24,6 +24,18 @@ type TopSongsRecapSong struct {
 	TotalDurationMS int64 `xml:"totalDurationMs,attr" json:"totalDurationMs"`
 }
 
+type ServerStats struct {
+	Version       string     `xml:"version,attr" json:"version"`
+	UptimeSeconds int64      `xml:"uptimeSeconds,attr" json:"uptimeSeconds"`
+	SongCount     int        `xml:"songCount,attr" json:"songCount"`
+	UserCount     int        `xml:"userCount,attr" json:"userCount"`
+	Scanning      bool       `xml:"scanning,attr" json:"scanning"`
+	ScannedCount  int        `xml:"scannedCount,attr" json:"scannedCount"`
+	FullScan      bool       `xml:"fullScan,attr" json:"fullScan"`
+	ScanStartedAt *time.Time `xml:"scanStartedAt,attr,omitempty" json:"scanStartedAt,omitempty"`
+	LastScan      *time.Time `xml:"lastScan,attr,omitempty" json:"lastScan,omitempty"`
+}
+
 type AppearsOn struct {
 	Albums []*Album `xml:"album" json:"album"`
 }
