@@ -217,14 +217,22 @@ func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan b
 	log.Tracef("waiting until set album covers worker is done...")
 	coverErr := <-setAlbumCovers
 
+	// Prefer the underlying worker failure over cancellation propagated to
+	// the other workers as a consequence of that failure.
 	if scanErr != nil && !errors.Is(scanErr, context.Canceled) {
 		return fmt.Errorf("scan dir: %w", scanErr)
 	}
-	if saveErr != nil {
+	if saveErr != nil && !errors.Is(saveErr, context.Canceled) {
 		return fmt.Errorf("run save songs loop: %w", saveErr)
 	}
 	if coverErr != nil {
 		return fmt.Errorf("run set album covers loop: %w", coverErr)
+	}
+	if saveErr != nil {
+		return fmt.Errorf("run save songs loop: %w", saveErr)
+	}
+	if scanErr != nil {
+		return fmt.Errorf("scan dir: %w", scanErr)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
