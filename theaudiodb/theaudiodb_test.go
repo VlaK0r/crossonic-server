@@ -132,3 +132,10 @@ func TestGetArtistFallsBackToNameSearchWhenMBIDHasNoImage(t *testing.T) {
 		t.Fatalf("expected missing biography to be merged from MBID result, got %q", got.BiographyText())
 	}
 }
+
+
+func TestImageURLAllowsTheAudioDBR2Host(t *testing.T) {
+	if !isAllowedImageURL("https://r2.theaudiodb.com/images/media/artist/thumb/swsxpv1526298270.jpg") {
+		t.Fatal("expected TheAudioDB R2 image host to be allowed")
+	}
+}
