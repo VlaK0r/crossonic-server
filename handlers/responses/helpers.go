@@ -18,5 +18,7 @@ func HasCoverArt(id string, conf config.Config) bool {
 	if err != nil {
 		return idType == crossonic.IDTypeArtist
 	}
-	return info.Size() != 0
+	// Artist images can be fetched lazily. Treat legacy empty Last.fm
+	// placeholders as missing so the configured provider gets another try.
+	return idType == crossonic.IDTypeArtist || info.Size() != 0
 }
