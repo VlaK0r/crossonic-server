@@ -13,6 +13,7 @@ type UserRepository struct {
 	FindAllMock                      func(ctx context.Context) ([]*repos.User, error)
 	FindByNameMock                   func(ctx context.Context, name string) (*repos.User, error)
 	UpdateMock                       func(ctx context.Context, name string, params repos.UpdateUserParams) error
+	SetAdminMock                     func(ctx context.Context, name string, isAdmin bool) error
 	DeleteByNameMock                 func(ctx context.Context, name string) error
 	CreateAPIKeyMock                 func(ctx context.Context, user, name string) (string, error)
 	FindAPIKeysMock                  func(ctx context.Context, user string) ([]*repos.APIKey, error)
@@ -21,77 +22,50 @@ type UserRepository struct {
 }
 
 func (u UserRepository) Create(ctx context.Context, name, password string) error {
-	if u.CreateMock != nil {
-		return u.CreateMock(ctx, name, password)
-	}
+	if u.CreateMock != nil { return u.CreateMock(ctx, name, password) }
 	panic("not implemented")
 }
-
 func (u UserRepository) UpdateListenBrainzConnection(ctx context.Context, user string, lbUsername, lbToken *string) error {
-	if u.UpdateListenBrainzConnectionMock != nil {
-		return u.UpdateListenBrainzConnectionMock(ctx, user)
-	}
+	if u.UpdateListenBrainzConnectionMock != nil { return u.UpdateListenBrainzConnectionMock(ctx, user) }
 	panic("not implemented")
 }
-
 func (u UserRepository) UpdateListenBrainzSettings(ctx context.Context, user string, params repos.UpdateListenBrainzSettingsParams) error {
-	if u.UpdateListenBrainzSettingsMock != nil {
-		return u.UpdateListenBrainzSettingsMock(ctx, user, params)
-	}
+	if u.UpdateListenBrainzSettingsMock != nil { return u.UpdateListenBrainzSettingsMock(ctx, user, params) }
 	panic("not implemented")
 }
-
 func (u UserRepository) FindAll(ctx context.Context) ([]*repos.User, error) {
-	if u.FindAllMock != nil {
-		return u.FindAllMock(ctx)
-	}
+	if u.FindAllMock != nil { return u.FindAllMock(ctx) }
 	panic("not implemented")
 }
-
 func (u UserRepository) FindByName(ctx context.Context, name string) (*repos.User, error) {
-	if u.FindByNameMock != nil {
-		return u.FindByNameMock(ctx, name)
-	}
+	if u.FindByNameMock != nil { return u.FindByNameMock(ctx, name) }
 	panic("not implemented")
 }
-
 func (u UserRepository) Update(ctx context.Context, name string, params repos.UpdateUserParams) error {
-	if u.UpdateMock != nil {
-		return u.UpdateMock(ctx, name, params)
-	}
+	if u.UpdateMock != nil { return u.UpdateMock(ctx, name, params) }
 	panic("not implemented")
 }
-
+func (u UserRepository) SetAdmin(ctx context.Context, name string, isAdmin bool) error {
+	if u.SetAdminMock != nil { return u.SetAdminMock(ctx, name, isAdmin) }
+	panic("not implemented")
+}
 func (u UserRepository) DeleteByName(ctx context.Context, name string) error {
-	if u.DeleteByNameMock != nil {
-		return u.DeleteByNameMock(ctx, name)
-	}
+	if u.DeleteByNameMock != nil { return u.DeleteByNameMock(ctx, name) }
 	panic("not implemented")
 }
-
 func (u UserRepository) CreateAPIKey(ctx context.Context, user, name string) (string, error) {
-	if u.CreateAPIKeyMock != nil {
-		return u.CreateAPIKeyMock(ctx, user, name)
-	}
+	if u.CreateAPIKeyMock != nil { return u.CreateAPIKeyMock(ctx, user, name) }
 	panic("not implemented")
 }
 func (u UserRepository) FindAPIKeys(ctx context.Context, user string) ([]*repos.APIKey, error) {
-	if u.FindAPIKeysMock != nil {
-		return u.FindAPIKeysMock(ctx, user)
-	}
+	if u.FindAPIKeysMock != nil { return u.FindAPIKeysMock(ctx, user) }
 	panic("not implemented")
 }
-
 func (u UserRepository) DeleteAPIKey(ctx context.Context, user, name string) error {
-	if u.DeleteAPIKeyMock != nil {
-		return u.DeleteAPIKeyMock(ctx, user, name)
-	}
+	if u.DeleteAPIKeyMock != nil { return u.DeleteAPIKeyMock(ctx, user, name) }
 	panic("not implemented")
 }
-
 func (u UserRepository) FindUserNameByAPIKey(ctx context.Context, apiKey string) (string, error) {
-	if u.FindUserNameByAPIKeyMock != nil {
-		return u.FindUserNameByAPIKeyMock(ctx, apiKey)
-	}
+	if u.FindUserNameByAPIKeyMock != nil { return u.FindUserNameByAPIKeyMock(ctx, apiKey) }
 	panic("not implemented")
 }

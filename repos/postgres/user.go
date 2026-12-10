@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/juho05/crossonic-server/config"
-
 	"github.com/juho05/crossonic-server/repos"
 	"github.com/nullism/bqb"
 )
@@ -25,7 +24,8 @@ func (u userRepository) Create(ctx context.Context, name, password string) error
 	if err != nil {
 		return repos.NewError("hash password", repos.ErrGeneral, err)
 	}
-	q := bqb.New("INSERT INTO users (name, encrypted_password, hashed_password) VALUES (?, ?, ?)", name, encryptedPassword, hashedPassword)
+	q := bqb.New(`INSERT INTO users (name, encrypted_password, hashed_password, is_admin)
+		VALUES (?, ?, ?, NOT EXISTS (SELECT 1 FROM users))`, name, encryptedPassword, hashedPassword)
 	return executeQuery(ctx, u.db, q)
 }
 
@@ -48,11 +48,7 @@ func (u userRepository) UpdateListenBrainzConnection(ctx context.Context, user s
 			return err
 		}
 		q = bqb.New("DELETE FROM lb_feedback_status WHERE user_name = ?", user)
-		err = executeQuery(ctx, u.db, q)
-		if err != nil {
-			return err
-		}
-		return nil
+		return executeQuery(ctx, u.db, q)
 	})
 }
 
@@ -73,8 +69,7 @@ func (u userRepository) FindAll(ctx context.Context) ([]*repos.User, error) {
 }
 
 func (u userRepository) FindByName(ctx context.Context, name string) (*repos.User, error) {
-	us, err := getQuery[*repos.User](ctx, u.db, bqb.New("SELECT users.* FROM users WHERE name = ?", name))
-	return us, err
+	return getQuery[*repos.User](ctx, u.db, bqb.New("SELECT users.* FROM users WHERE users.name = ?", name))
 }
 
 func (u userRepository) Update(ctx context.Context, name string, params repos.UpdateUserParams) error {
@@ -104,6 +99,28 @@ func (u userRepository) Update(ctx context.Context, name string, params repos.Up
 	}
 	q := bqb.New("UPDATE users SET ? WHERE name = ?", updateList, name)
 	return executeQueryExpectAffectedRows(ctx, u.db, q)
+}
+
+func (u userRepository) SetAdmin(ctx context.Context, name string, isAdmin bool) error {
+	return u.tx(ctx, func(u userRepository) error {
+		user, err := u.FindByName(ctx, name)
+		if err != nil {
+			return err
+		}
+		if user.IsAdmin == isAdmin {
+			return nil
+		}
+		if !isAdmin {
+			adminCount, err := getQuery[int](ctx, u.db, bqb.New("SELECT COUNT(*) FROM users WHERE is_admin = TRUE"))
+			if err != nil {
+				return err
+			}
+			if adminCount <= 1 {
+				return fmt.Errorf("cannot remove the last server administrator")
+			}
+		}
+		return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("UPDATE users SET is_admin = ? WHERE name = ?", isAdmin, name))
+	})
 }
 
 func (u userRepository) DeleteByName(ctx context.Context, name string) error {

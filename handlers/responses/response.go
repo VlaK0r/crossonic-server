@@ -68,6 +68,7 @@ type Response struct {
 	ListenBrainzConfig *ListenBrainzConfig `xml:"listenBrainzConfig,omitempty" json:"listenBrainzConfig,omitempty"`
 	Recap              *Recap              `xml:"recap,omitempty" json:"recap,omitempty"`
 	TopSongsRecap      *TopSongsRecap      `xml:"topSongsRecap,omitempty" json:"topSongsRecap,omitempty"`
+	ServerStats        *ServerStats        `xml:"serverStats,omitempty" json:"serverStats,omitempty"`
 	AppearsOn          *AppearsOn          `xml:"appearsOn,omitempty" json:"appearsOn,omitempty"`
 	Songs              *Songs              `xml:"songs,omitempty" json:"songs,omitempty"`
 	AlbumVersions      *AlbumVersions      `xml:"albumVersions,omitempty" json:"albumVersions,omitempty"`
@@ -108,9 +109,7 @@ func EncodeError(w io.Writer, format, msg string, code SubsonicError) {
 
 func (r Response) EncodeOrLog(w io.Writer, format string) {
 	err := r.Encode(w, format)
-	if err != nil {
-		log.Error(err)
-	}
+	if err != nil { log.Error(err) }
 }
 
 func (r Response) Encode(w io.Writer, format string) error {
@@ -120,22 +119,12 @@ func (r Response) Encode(w io.Writer, format string) error {
 	}
 	rw, isRW := w.(http.ResponseWriter)
 	if format == "json" {
-		if isRW {
-			rw.Header().Set("Content-Type", "application/json; charset=utf-8")
-		}
-		return json.NewEncoder(w).Encode(response{
-			Response: &r,
-		})
+		if isRW { rw.Header().Set("Content-Type", "application/json; charset=utf-8") }
+		return json.NewEncoder(w).Encode(response{Response: &r})
 	}
-	if isRW {
-		rw.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	}
+	if isRW { rw.Header().Set("Content-Type", "application/xml; charset=utf-8") }
 	encoder := xml.NewEncoder(w)
-	err := encoder.Encode(response{
-		Response: &r,
-	})
-	if err != nil {
-		return err
-	}
+	err := encoder.Encode(response{Response: &r})
+	if err != nil { return err }
 	return encoder.Close()
 }
