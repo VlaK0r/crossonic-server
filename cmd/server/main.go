@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -81,15 +82,25 @@ func run(conf config.Config) error {
 	audioDB := theaudiodb.New(conf.TheAudioDBApiKey)
 
 	refreshCtx, cancelRefresh := context.WithCancel(context.Background())
-	defer cancelRefresh()
+	var backgroundWG sync.WaitGroup
+	backgroundWG.Add(1)
+	defer func() {
+		cancelRefresh()
+		backgroundWG.Wait()
+	}()
 
 	go func() {
+		defer backgroundWG.Done()
 		scanErr := mediaScanner.Scan(db, false)
 		if scanErr != nil {
 			log.Errorf("scan media: %s", scanErr)
 		} else if conf.TheAudioDBAutoRefreshArtistCovers {
 			log.Info("Starting automatic TheAudioDB artist cover refresh...")
-			go artistcovers.RunPeriodicRefresh(refreshCtx, db, conf, audioDB, coverCache)
+			backgroundWG.Add(1)
+			go func() {
+				defer backgroundWG.Done()
+				artistcovers.RunPeriodicRefresh(refreshCtx, db, conf, audioDB, coverCache)
+			}()
 		} else {
 			log.Info("Automatic TheAudioDB artist cover refresh is disabled by configuration.")
 		}
