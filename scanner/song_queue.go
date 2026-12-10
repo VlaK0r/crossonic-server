@@ -162,7 +162,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context, cancel context.CancelFun
 		}
 	}
 
-	if updateSongFilesErr.get() == nil {
+	if updateSongFilesErr.get() == nil && ctx.Err() == nil {
 		if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
 			updateSongFilesErr.set(err)
 			cancel()
@@ -172,7 +172,10 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context, cancel context.CancelFun
 
 	closeUpdateSongFiles()
 	updateSongFilesWait.Wait()
-	return updateSongFilesErr.get()
+	if err := updateSongFilesErr.get(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func (s *Scanner) createOrUpdateSongs(ctx context.Context, mediaFiles []*mediaFile, updateSongFiles chan<- *song) error {
