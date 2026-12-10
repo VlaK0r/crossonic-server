@@ -152,6 +152,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 		songs = append(songs, song)
 		if len(songs) == songQueueBatchSize {
 			if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
+				updateSongFilesErr.set(err)
 				return fmt.Errorf("create or update songs: %w", err)
 			}
 			songs = songs[:0]
@@ -160,6 +161,7 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 
 	if updateSongFilesErr.get() == nil {
 		if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
+			updateSongFilesErr.set(err)
 			return fmt.Errorf("create or update songs: %w", err)
 		}
 	}
