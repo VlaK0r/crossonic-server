@@ -147,14 +147,18 @@ func (l *ListenBrainz) SubmitPlayingNow(ctx context.Context, con Connection, lis
 
 // DeletePlayingNow clears this Crossonic player's temporary ListenBrainz
 // notification when playback is paused, stopped, or replaced.
-func (l *ListenBrainz) DeletePlayingNow(ctx context.Context, con Connection, client string) error {
+func (l *ListenBrainz) DeletePlayingNow(ctx context.Context, con Connection, _ string) error {
 	if !con.Scrobble {
 		return ErrDisabled
 	}
+	// The client filter must match additional_info.submission_client from
+	// SubmitPlayingNow, not the media player's HTTP User-Agent.
 	request := struct {
 		Client string `json:"client,omitempty"`
-	}{Client: client}
-	_, err := listenBrainzRequest[any](ctx, l.config.ListenBrainzURL, "/1/playing-now/delete", http.MethodPost, con.Token, request)
+	}{Client: crossonic.ServerName}
+	// ListenBrainz returns 404 when this client has no active playing_now
+	// entry. Clearing an absent entry is an expected, idempotent outcome.
+	_, err := listenBrainzRequest[any](ctx, l.config.ListenBrainzURL, "/1/playing-now/delete", http.MethodPost, con.Token, request, http.StatusNotFound)
 	if err != nil {
 		return fmt.Errorf("delete playing now: %w", err)
 	}
@@ -774,7 +778,7 @@ func (l *ListenBrainz) collectListenbrainzLoveFeedback(ctx context.Context, lbUs
 	return feedback, nil
 }
 
-func listenBrainzRequest[T any](ctx context.Context, listenBrainzURL, endpoint, method, token string, body any) (T, error) {
+func listenBrainzRequest[T any](ctx context.Context, listenBrainzURL, endpoint, method, token string, body any, acceptedStatusCodes ...int) (T, error) {
 	var obj T
 	var data io.Reader
 	if body != nil {
@@ -811,13 +815,18 @@ func listenBrainzRequest[T any](ctx context.Context, listenBrainzURL, endpoint, 
 		if err != nil {
 			return obj, fmt.Errorf("listenbrainz request: %w", err)
 		}
-		return listenBrainzRequest[T](ctx, listenBrainzURL, endpoint, method, token, body)
+		return listenBrainzRequest[T](ctx, listenBrainzURL, endpoint, method, token, body, acceptedStatusCodes...)
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized {
 		return obj, fmt.Errorf("listenbrainz request: %w", ErrUnauthenticated)
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		for _, acceptedStatus := range acceptedStatusCodes {
+			if res.StatusCode == acceptedStatus {
+				return obj, nil
+			}
+		}
 		return obj, fmt.Errorf("listenbrainz request: %w: %d", ErrUnexpectedResponseCode, res.StatusCode)
 	}
 	err = json.NewDecoder(res.Body).Decode(&obj)

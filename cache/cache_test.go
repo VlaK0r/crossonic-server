@@ -170,10 +170,13 @@ func TestKeyEscaping(t *testing.T) {
 
 func TestCleanEvictsUnused(t *testing.T) {
 	c := testCache(t, 1<<30, time.Millisecond)
-	makeComplete(t, c, "a", "hello")
+	o := makeComplete(t, c, "a", "hello")
 	path := c.keyToPath("a")
 
-	time.Sleep(5 * time.Millisecond)
+	// Age the object explicitly instead of depending on scheduler timing.
+	o.lock.Lock()
+	o.accessed = time.Now().Add(-time.Second)
+	o.lock.Unlock()
 	c.clean()
 
 	_, ok := c.GetObject("a")

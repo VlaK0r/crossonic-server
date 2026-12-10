@@ -103,7 +103,7 @@ func (s scrobbleRepository) SetLBSubmittedScrobbles(ctx context.Context, scrobbl
 		return execBatch(scrobbles, func(scrobbles []*repos.Scrobble) error {
 			values := bqb.Optional("")
 			for _, scrobble := range scrobbles {
-				values.Comma("(?,?,?)", scrobble.User, scrobble.SongID, scrobble.Time)
+				values.Comma("(?,?,?::timestamptz)", scrobble.User, scrobble.SongID, scrobble.Time)
 			}
 			q := bqb.New(`UPDATE scrobbles AS s
 				SET submitted_to_listenbrainz = true
