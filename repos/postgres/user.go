@@ -129,7 +129,22 @@ func (u userRepository) SetAdmin(ctx context.Context, name string, isAdmin bool)
 }
 
 func (u userRepository) DeleteByName(ctx context.Context, name string) error {
-	return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("DELETE FROM users WHERE name = ?", name))
+	return u.tx(ctx, func(u userRepository) error {
+		user, err := u.FindByName(ctx, name)
+		if err != nil {
+			return err
+		}
+		if user.IsAdmin {
+			adminCount, err := getQuery[int](ctx, u.db, bqb.New("SELECT COUNT(*) FROM users WHERE is_admin = TRUE"))
+			if err != nil {
+				return err
+			}
+			if adminCount <= 1 {
+				return fmt.Errorf("cannot delete the last server administrator")
+			}
+		}
+		return executeQueryExpectAffectedRows(ctx, u.db, bqb.New("DELETE FROM users WHERE name = ?", name))
+	})
 }
 
 func (u userRepository) CreateAPIKey(ctx context.Context, user, name string) (string, error) {
