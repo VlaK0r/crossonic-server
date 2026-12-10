@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,11 +21,16 @@ import (
 
 type ListenBrainz struct {
 	db     repos.DB
-	cancel context.CancelFunc
 	config config.Config
 
 	submittingMissingListens atomic.Bool
 	syncingFavorites         atomic.Bool
+
+	lifecycleMu     sync.Mutex
+	cancel          context.CancelFunc
+	periodicStarted bool
+	closed          bool
+	periodicWG      sync.WaitGroup
 }
 
 type Listen struct {
@@ -364,30 +370,40 @@ func (l *ListenBrainz) SubmitMissingListens(ctx context.Context) error {
 }
 
 func (l *ListenBrainz) StartPeriodicSync(period time.Duration) {
+	l.lifecycleMu.Lock()
+	if l.closed || l.periodicStarted {
+		l.lifecycleMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l.cancel = cancel
+	l.periodicStarted = true
+	l.periodicWG.Add(1)
+	l.lifecycleMu.Unlock()
+
 	go func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		l.cancel = cancel
-	loop:
+		defer l.periodicWG.Done()
 		for {
 			select {
 			case <-ctx.Done():
-				break loop
+				return
 			default:
 			}
 
-			err := l.SubmitMissingListens(ctx)
-			if err != nil {
+			if err := l.SubmitMissingListens(ctx); err != nil {
 				log.Error(err)
 			}
+			if ctx.Err() != nil {
+				return
+			}
 
-			err = l.SyncSongFeedback(ctx)
-			if err != nil {
+			if err := l.SyncSongFeedback(ctx); err != nil {
 				log.Error(err)
 			}
 
 			select {
 			case <-ctx.Done():
-				break loop
+				return
 			case <-time.After(period):
 			}
 		}
@@ -763,6 +779,13 @@ func listenBrainzRequest[T any](ctx context.Context, listenBrainzURL, endpoint, 
 }
 
 func (l *ListenBrainz) Close() error {
-	l.cancel()
+	l.lifecycleMu.Lock()
+	l.closed = true
+	if l.cancel != nil {
+		l.cancel()
+	}
+	l.lifecycleMu.Unlock()
+
+	l.periodicWG.Wait()
 	return nil
 }
