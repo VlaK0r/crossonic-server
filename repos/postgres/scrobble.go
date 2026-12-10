@@ -146,7 +146,7 @@ func (s scrobbleRepository) GetTopSongsByDuration(ctx context.Context, user stri
 			WHERE scrobbles.user_name = ? AND scrobbles.now_playing = false AND scrobbles.time >= ? AND scrobbles.time < ?
 			GROUP BY songs.id
 		) AS s ON songs.id = s.song_id ?
-		ORDER BY s.total_duration_ms DESC
+		ORDER BY s.total_duration_ms DESC NULLS LAST
 	`, genSongSelectList(include), user, start, end, genSongJoins(include))
 
 	paginate.Apply(q)
