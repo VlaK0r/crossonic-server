@@ -28,7 +28,8 @@ func TestGetArtistUsesMusicBrainzID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	got, err := testClient(server).GetArtist(context.Background(), "Coldplay", &[]string{mbid}[0])
+	mbidValue := mbid
+	got, err := testClient(server).GetArtist(context.Background(), "Coldplay", &mbidValue)
 	if err != nil {
 		t.Fatalf("GetArtist returned an error: %v", err)
 	}
@@ -62,7 +63,8 @@ func TestGetAlbumUsesMusicBrainzID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	got, err := testClient(server).GetAlbum(context.Background(), "Parachutes", "Coldplay", &[]string{mbid}[0])
+	mbidValue := mbid
+	got, err := testClient(server).GetAlbum(context.Background(), "Parachutes", "Coldplay", &mbidValue)
 	if err != nil {
 		t.Fatalf("GetAlbum returned an error: %v", err)
 	}
