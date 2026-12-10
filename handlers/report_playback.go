@@ -264,10 +264,19 @@ func (h *Handler) handleReportPlayback(w http.ResponseWriter, r *http.Request) {
 	h.playbackReportsMu.Unlock()
 	userLock.Unlock()
 
-	if sendPlayingNow {
-		h.submitReportedPlayingNow(r.Context(), q.User(), q.Client(), song)
-	} else if clearPlayingNow {
+	if clearPlayingNow {
+		// Remove any legacy scrobble(submission=false) row as well as the
+		// temporary ListenBrainz playing_now notification. This keeps both
+		// Now Playing surfaces consistent across pause, stop and track changes.
+		if err := h.DB.Scrobble().DeleteNowPlaying(r.Context(), q.User()); err != nil {
+			respondInternalErr(w, q.Format(), fmt.Errorf("clear now playing: %w", err))
+			return
+		}
 		h.deleteReportedPlayingNow(r.Context(), q.User(), q.Client())
+	} else if sendPlayingNow && next != nil && !next.ignoreScrobble {
+		// ignoreScrobble=true is used by Crossonic clients that submit the
+		// standard scrobble event separately for ListenBrainz Now Playing.
+		h.submitReportedPlayingNow(r.Context(), q.User(), q.Client(), song)
 	}
 
 	if state == "stopped" || len(completed) > 0 {
