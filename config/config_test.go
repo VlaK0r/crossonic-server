@@ -34,11 +34,11 @@ func TestLoad(t *testing.T) {
 		AutoMigrate:         false,
 		LogLevel:            log.TRACE,
 		ListenBrainzURL:     "https://listenbrainz.example.com",
-		LastFMApiKey:        "lastfmkeytest",
+		TheAudioDBApiKey:    "audiodbkeytest",
 		ScanHidden:          true,
 		FrontendDir:         "/test/frontend",
 		CoverArtPriority:    []string{"embedded", "test.*", "bla.jpg"},
-		ArtistImagePriority: []string{"lastfm", "test.*", "bla.jpg"},
+		ArtistImagePriority: []string{"artist.jpg", "test.*", "bla.jpg"},
 	}
 
 	defaultConfig := Config{
@@ -57,7 +57,7 @@ func TestLoad(t *testing.T) {
 		AutoMigrate:         true,
 		LogLevel:            log.INFO,
 		ListenBrainzURL:     "https://api.listenbrainz.org",
-		LastFMApiKey:        "",
+		TheAudioDBApiKey:    "123",
 		ScanHidden:          false,
 		FrontendDir:         "",
 		CoverArtPriority:    []string{"cover.*", "folder.*", "front.*", "embedded"},
@@ -82,7 +82,7 @@ func TestLoad(t *testing.T) {
 		"LOG_FILE=" + logFileName,
 		"LOG_APPEND=true",
 		"LISTENBRAINZ_URL=" + fullConfig.ListenBrainzURL,
-		"LASTFM_API_KEY=" + fullConfig.LastFMApiKey,
+		"THEAUDIODB_API_KEY=" + fullConfig.TheAudioDBApiKey,
 		"SCAN_HIDDEN=" + strconv.FormatBool(fullConfig.ScanHidden),
 		"FRONTEND_DIR=" + fullConfig.FrontendDir,
 		"COVER_ART_PRIORITY=" + strings.Join(fullConfig.CoverArtPriority, ","),
@@ -135,7 +135,7 @@ func TestLoad(t *testing.T) {
 			assert.Equal(t, tt.config.AutoMigrate, conf.AutoMigrate)
 			assert.Equal(t, tt.config.LogLevel, conf.LogLevel)
 			assert.Equal(t, tt.config.ListenBrainzURL, conf.ListenBrainzURL)
-			assert.Equal(t, tt.config.LastFMApiKey, conf.LastFMApiKey)
+			assert.Equal(t, tt.config.TheAudioDBApiKey, conf.TheAudioDBApiKey)
 			assert.Equal(t, tt.config.ScanHidden, conf.ScanHidden)
 			assert.Equal(t, tt.config.FrontendDir, conf.FrontendDir)
 			assert.Equal(t, tt.config.CoverArtPriority, conf.CoverArtPriority)
@@ -521,19 +521,19 @@ func Test_loadFrontendDir(t *testing.T) {
 	}
 }
 
-func Test_loadLastFMApiKey(t *testing.T) {
-	key := "LASTFM_API_KEY"
+func Test_loadTheAudioDBApiKey(t *testing.T) {
+	key := "THEAUDIODB_API_KEY"
 	tests := []struct {
 		name  string
 		value string
 		want  string
 	}{
-		{"empty value", "", ""},
-		{"existing value", "testkey", "testkey"},
+		{"missing key uses free API key", "", "123"},
+		{"custom key is used", "testkey", "testkey"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, loadLastFMApiKey(map[string]string{
+			assert.Equal(t, tt.want, loadTheAudioDBApiKey(map[string]string{
 				key: tt.value,
 			}))
 		})
