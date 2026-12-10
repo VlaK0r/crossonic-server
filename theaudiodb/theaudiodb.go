@@ -13,20 +13,20 @@ import (
 )
 
 const (
-	DefaultAPIKey = "123"
-	defaultBaseURL = "https://www.theaudiodb.com/api/v1/json"
-	maxResponseSize = 5 << 20
-	maxImageSize = 20 << 20
+	DefaultAPIKey    = "123"
+	defaultBaseURL   = "https://www.theaudiodb.com/api/v1/json"
+	maxResponseSize  = 5 << 20
+	maxImageSize      = 20 << 20
 )
 
 var (
-	ErrNotFound = errors.New("TheAudioDB entry not found")
+	ErrNotFound    = errors.New("TheAudioDB entry not found")
 	ErrRateLimited = errors.New("TheAudioDB rate limit exceeded")
 )
 
 type Client struct {
-	apiKey string
-	baseURL string
+	apiKey     string
+	baseURL    string
 	httpClient *http.Client
 }
 
@@ -34,21 +34,31 @@ func New(apiKey string) *Client {
 	if strings.TrimSpace(apiKey) == "" {
 		apiKey = DefaultAPIKey
 	}
+	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("too many TheAudioDB redirects")
+		}
+		if !isAllowedImageURL(req.URL.String()) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
 	return &Client{
-		apiKey: apiKey,
-		baseURL: defaultBaseURL,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		apiKey:     apiKey,
+		baseURL:    defaultBaseURL,
+		httpClient: httpClient,
 	}
 }
 
 type Artist struct {
-	Name string `json:"strArtist"`
-	MusicBrainzID string `json:"strMusicBrainzID"`
-	Biography string `json:"strBiography"`
-	BiographyEN string `json:"strBiographyEN"`
-	ArtistThumb string `json:"strArtistThumb"`
+	Name            string `json:"strArtist"`
+	MusicBrainzID   string `json:"strMusicBrainzID"`
+	Biography       string `json:"strBiography"`
+	BiographyEN     string `json:"strBiographyEN"`
+	ArtistThumb     string `json:"strArtistThumb"`
 	ArtistWideThumb string `json:"strArtistWideThumb"`
-	ArtistFanart string `json:"strArtistFanart"`
+	ArtistFanart    string `json:"strArtistFanart"`
 }
 
 func (a Artist) BiographyText() string {
@@ -75,13 +85,13 @@ func (a Artist) ImageURL() string {
 }
 
 type Album struct {
-	Name string `json:"strAlbum"`
-	Artist string `json:"strArtist"`
-	MusicBrainzID string `json:"strMusicBrainzID"`
-	Description string `json:"strDescription"`
-	DescriptionEN string `json:"strDescriptionEN"`
-	Thumb string `json:"strAlbumThumb"`
-	ThumbHQ string `json:"strAlbumThumbHQ"`
+	Name            string `json:"strAlbum"`
+	Artist          string `json:"strArtist"`
+	MusicBrainzID   string `json:"strMusicBrainzID"`
+	Description     string `json:"strDescription"`
+	DescriptionEN   string `json:"strDescriptionEN"`
+	Thumb           string `json:"strAlbumThumb"`
+	ThumbHQ         string `json:"strAlbumThumbHQ"`
 }
 
 func (a Album) DescriptionText() string {
