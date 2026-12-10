@@ -24,13 +24,21 @@ type albumCover struct {
 	songPath string
 }
 
-func (s *Scanner) runSetAlbumCoverLoop(ctx context.Context) error {
-	err := s.createCoverDir()
-	if err != nil {
-		return fmt.Errorf("create cover dir: %w", err)
-	}
+func (s *Scanner) runSetAlbumCoverLoop(ctx context.Context, cancel context.CancelFunc) error {
 	var waitGroup sync.WaitGroup
-	var setCoverErr error
+	var setCoverErr firstError
+	setError := func(err error) {
+		if err == nil {
+			return
+		}
+		setCoverErr.set(err)
+		cancel()
+	}
+	if err := s.createCoverDir(); err != nil {
+		// Still launch workers below: they drain the producer queue while
+		// skipping file operations after cancellation.
+		setError(fmt.Errorf("create cover dir: %w", err))
+	}
 
 	embeddedEnabled := slices.Contains(s.conf.CoverArtPriority, config.CoverArtPriorityEmbedded)
 
@@ -39,67 +47,49 @@ func (s *Scanner) runSetAlbumCoverLoop(ctx context.Context) error {
 		go func() {
 			defer waitGroup.Done()
 
+			// Continue draining the queue after cancellation or an error. The
+			// save-songs worker is the producer and must be able to finish before
+			// Scan closes this channel.
 			for album := range s.setAlbumCover {
-				if setCoverErr != nil {
-					return
+				if ctx.Err() != nil || setCoverErr.get() != nil {
+					continue
 				}
-				select {
-				case <-ctx.Done():
-					return
-				default:
-				}
+
 				if album.cover != nil {
-					err := s.saveCoverFromPath(*album.cover, album.id)
-					if err != nil {
-						if setCoverErr == nil {
-							setCoverErr = fmt.Errorf("save cover from path: %w", err)
-						}
-						return
+					if err := s.saveCoverFromPath(*album.cover, album.id); err != nil {
+						setError(fmt.Errorf("save cover from path: %w", err))
 					}
 					continue
 				}
 
 				if !embeddedEnabled {
-					err = s.removeCover(album.id)
-					if err != nil {
-						if setCoverErr == nil {
-							setCoverErr = fmt.Errorf("remove cover: %w", err)
-						}
-						return
+					if err := s.removeCover(album.id); err != nil {
+						setError(fmt.Errorf("remove cover: %w", err))
 					}
 					continue
 				}
 
 				stat, err := os.Stat(album.songPath)
 				if err != nil {
-					if setCoverErr == nil {
-						setCoverErr = fmt.Errorf("stat song file: %w", err)
-					}
-					return
+					setError(fmt.Errorf("stat song file: %w", err))
+					continue
 				}
 
 				err = s.saveCoverFromEmbeddedCover(stat.ModTime(), album.songPath, album.id)
 				if errors.Is(err, errNoEmbeddedCover) {
-					err = s.removeCover(album.id)
-					if err != nil {
-						if setCoverErr == nil {
-							setCoverErr = fmt.Errorf("remove cover: %w", err)
-						}
-						return
+					if err := s.removeCover(album.id); err != nil {
+						setError(fmt.Errorf("remove cover: %w", err))
 					}
 					continue
 				}
 				if err != nil {
-					if setCoverErr == nil {
-						setCoverErr = fmt.Errorf("save cover from path: %w", err)
-					}
-					return
+					setError(fmt.Errorf("save cover from embedded image: %w", err))
 				}
 			}
 		}()
 	}
 	waitGroup.Wait()
-	return setCoverErr
+	return setCoverErr.get()
 }
 
 func (s *Scanner) createCoverDir() error {

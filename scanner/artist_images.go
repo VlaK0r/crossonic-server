@@ -112,27 +112,19 @@ func (s *Scanner) saveArtistImages(ctx context.Context, foundImages map[string]s
 	imageChannel := make(chan artistImage, saveArtistCoversWorkerCount)
 
 	var waitGroup sync.WaitGroup
-
-	var saveImageErr error
+	var saveImageErr firstError
 	for range saveArtistCoversWorkerCount {
 		waitGroup.Add(1)
 		go func() {
 			defer waitGroup.Done()
 			for image := range imageChannel {
-				if saveImageErr != nil {
-					return
+				// Always drain the queue. Returning early here could leave the
+				// producer blocked when the channel buffer fills.
+				if ctx.Err() != nil || saveImageErr.get() != nil {
+					continue
 				}
-				select {
-				case <-ctx.Done():
-					return
-				default:
-				}
-				err = s.saveArtistImage(image.path, image.artistID)
-				if err != nil {
-					if saveImageErr == nil {
-						saveImageErr = fmt.Errorf("save artist image: %w", err)
-					}
-					return
+				if err := s.saveArtistImage(image.path, image.artistID); err != nil {
+					saveImageErr.set(fmt.Errorf("save artist image: %w", err))
 				}
 			}
 		}()
@@ -147,11 +139,7 @@ func (s *Scanner) saveArtistImages(ctx context.Context, foundImages map[string]s
 	close(imageChannel)
 	waitGroup.Wait()
 
-	if saveImageErr != nil {
-		return saveImageErr
-	}
-
-	return nil
+	return saveImageErr.get()
 }
 
 func (s *Scanner) saveArtistImage(path, artistID string) error {

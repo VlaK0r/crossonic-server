@@ -30,10 +30,12 @@ type Scanner struct {
 	coverCache     *cache.Cache
 	transcodeCache *cache.Cache
 
-	scanning  bool
-	counter   atomic.Uint32
-	scanStart time.Time
-	fullScan  bool
+	scanning      atomic.Bool
+	counter       atomic.Uint32
+	scanStart     time.Time
+	scanStartNanos atomic.Int64
+	fullScanState atomic.Bool
+	fullScan      bool
 
 	instanceID string
 	firstScan  bool
@@ -65,7 +67,7 @@ func New(db repos.DB, conf config.Config, coverCache *cache.Cache, transcodeCach
 }
 
 func (s *Scanner) Scanning() bool {
-	return s.scanning
+	return s.scanning.Load()
 }
 
 func (s *Scanner) Count() int {
@@ -73,9 +75,18 @@ func (s *Scanner) Count() int {
 }
 
 func (s *Scanner) IsFullScan() bool {
-	return s.fullScan
+	return s.fullScanState.Load()
 }
 
 func (s *Scanner) ScanStart() time.Time {
-	return s.scanStart
+	n := s.scanStartNanos.Load()
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n)
+}
+
+func (s *Scanner) setFullScan(fullScan bool) {
+	s.fullScan = fullScan
+	s.fullScanState.Store(fullScan)
 }

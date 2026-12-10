@@ -31,12 +31,17 @@ const songQueueBatchSize = 100
 const deleteOrphanedSongsByPathWorkerCount = 10
 const deleteOrphanedSongsByPathBatchSize = 300
 
-func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
+func (s *Scanner) Scan(db repos.DB, fullScan bool) error {
+	return s.ScanContext(context.Background(), db, fullScan)
+}
+
+// ScanContext performs a library scan that can be cancelled by its caller.
+func (s *Scanner) ScanContext(parentCtx context.Context, db repos.DB, fullScan bool) (err error) {
 	if !s.lock.TryLock() {
 		return ErrAlreadyScanning
 	}
-	s.scanning = true
-	s.fullScan = fullScan
+	s.scanning.Store(true)
+	s.setFullScan(fullScan)
 	defer s.lock.Unlock()
 	defer func() {
 		if !s.songQueueClosed && s.songQueue != nil {
@@ -47,12 +52,13 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 			s.setAlbumCoverClosed = true
 			close(s.setAlbumCover)
 		}
-		s.scanning = false
+		s.scanning.Store(false)
 		s.albums = nil
 		s.artists = nil
 	}()
 
 	s.scanStart = time.Now()
+	s.scanStartNanos.Store(s.scanStart.UnixNano())
 	previousCount := s.counter.Load()
 	defer func() {
 		if err != nil {
@@ -61,11 +67,11 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	}()
 	s.counter.Store(0)
 
-	ctx, cancelCtx := context.WithCancel(context.Background())
-	defer cancelCtx()
+	ctx, cancelCtx := context.WithCancel(parentCtx)
 
 	s.tx, err = db.NewTransaction(ctx)
 	if err != nil {
+		cancelCtx()
 		return fmt.Errorf("new transaction: %w", err)
 	}
 	defer func() {
@@ -76,12 +82,18 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 		s.tx = nil
 	}()
 
+	var waitFindArtistImages sync.WaitGroup
+	defer func() {
+		cancelCtx()
+		waitFindArtistImages.Wait()
+	}()
+
 	s.lastScan, err = db.System().LastScan(ctx)
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return fmt.Errorf("get last scan: %w", err)
 	}
 	if errors.Is(err, repos.ErrNotFound) {
-		s.fullScan = true
+		s.setFullScan(true)
 		s.firstScan = true
 		log.Infof("No last scan time found: enabling full scan and marking as first scan")
 	} else {
@@ -101,7 +113,7 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	}
 	if musicDirConfigChanged {
 		log.Tracef("music dir config changed, requesting full-scan")
-		s.fullScan = true
+		s.setFullScan(true)
 	}
 
 	if !s.fullScan {
@@ -109,7 +121,7 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 		if err != nil {
 			return fmt.Errorf("check if full scan is needed: %w", err)
 		}
-		s.fullScan = needsFullScan
+		s.setFullScan(needsFullScan)
 	}
 	err = s.tx.System().ResetNeedsFullScan(ctx)
 	if err != nil {
@@ -131,7 +143,6 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	}
 
 	log.Tracef("finding artist images...")
-	var waitFindArtistImages sync.WaitGroup
 	var findArtistImagesErr error
 	var foundArtistImages map[string]string
 	waitFindArtistImages.Add(1)
@@ -165,12 +176,8 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	saveSongsDone := make(chan error, 1)
 	log.Tracef("starting save songs loop with batch size %d...", songQueueBatchSize)
 	go func() {
-		err := s.runSaveSongsLoop(ctx)
+		err := s.runSaveSongsLoop(ctx, cancelCtx)
 		saveSongsDone <- err
-		if !s.setAlbumCoverClosed {
-			s.setAlbumCoverClosed = true
-			close(s.setAlbumCover)
-		}
 		if err != nil {
 			log.Errorf("scan: run save songs loop: %s", err)
 			cancelCtx()
@@ -180,11 +187,7 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	setAlbumCovers := make(chan error, 1)
 	log.Tracef("starting set album covers loop with %d workers...", setAlbumCoversWorkerCount)
 	go func() {
-		err := s.runSetAlbumCoverLoop(ctx)
-		if !s.setAlbumCoverClosed {
-			s.setAlbumCoverClosed = true
-			close(s.setAlbumCover)
-		}
+		err := s.runSetAlbumCoverLoop(ctx, cancelCtx)
 		setAlbumCovers <- err
 		if err != nil {
 			log.Errorf("scan: set album covers loop: %s", err)
@@ -193,23 +196,46 @@ func (s *Scanner) Scan(db repos.DB, fullScan bool) (err error) {
 	}()
 
 	log.Tracef("scanning media dir with %d workers...", maxParallelDirs)
-	err = s.scanMediaDirs(ctx)
-	close(s.songQueue)
-	s.songQueueClosed = true
-	if err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("scan dir: %w", err)
+	scanErr := s.scanMediaDirs(ctx)
+	if scanErr != nil {
+		cancelCtx()
+	}
+	if !s.songQueueClosed {
+		close(s.songQueue)
+		s.songQueueClosed = true
 	}
 
 	log.Tracef("waiting until save songs worker is done...")
-	err = <-saveSongsDone
-	if err != nil {
-		return fmt.Errorf("run save songs loop: %w", err)
-	}
+	saveErr := <-saveSongsDone
 
+	// runSaveSongsLoop is the only producer of setAlbumCover. Close the channel
+	// only after that producer has exited, then join all cover workers.
+	if !s.setAlbumCoverClosed {
+		close(s.setAlbumCover)
+		s.setAlbumCoverClosed = true
+	}
 	log.Tracef("waiting until set album covers worker is done...")
-	err = <-setAlbumCovers
-	if err != nil {
-		return fmt.Errorf("run set album covers loop: %w", err)
+	coverErr := <-setAlbumCovers
+
+	// Prefer the underlying worker failure over cancellation propagated to
+	// the other workers as a consequence of that failure.
+	if scanErr != nil && !errors.Is(scanErr, context.Canceled) {
+		return fmt.Errorf("scan dir: %w", scanErr)
+	}
+	if saveErr != nil && !errors.Is(saveErr, context.Canceled) {
+		return fmt.Errorf("run save songs loop: %w", saveErr)
+	}
+	if coverErr != nil {
+		return fmt.Errorf("run set album covers loop: %w", coverErr)
+	}
+	if saveErr != nil {
+		return fmt.Errorf("run save songs loop: %w", saveErr)
+	}
+	if scanErr != nil {
+		return fmt.Errorf("scan dir: %w", scanErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	log.Tracef("updating album artists...")
@@ -293,28 +319,34 @@ func (s *Scanner) scanMediaDirs(ctx context.Context) error {
 		path          string
 		musicFolderId int
 	}
+
+	scanCtx, cancel := context.WithCancel(ctx)
 	dirs := make(chan dir, maxParallelDirs)
 	var dirsClosed bool
+	var waitGroup sync.WaitGroup
+	var scanDirErr firstError
+
+	// Close the work queue and join every worker even when directory traversal
+	// exits early (for example, when a configured music directory disappears).
 	defer func() {
+		cancel()
 		if !dirsClosed {
 			dirsClosed = true
 			close(dirs)
 		}
+		waitGroup.Wait()
 	}()
 
-	var waitGroup sync.WaitGroup
-	var scanDirError error
 	for range maxParallelDirs {
 		waitGroup.Add(1)
 		go func() {
 			defer waitGroup.Done()
 			for dir := range dirs {
-				err := s.scanMediaFilesInDir(ctx, dir.path, dir.changed, dir.musicFolderId)
+				err := s.scanMediaFilesInDir(scanCtx, dir.path, dir.changed, dir.musicFolderId)
 				if err != nil {
 					log.Errorf("scan media dir: %s", err)
-					if scanDirError == nil {
-						scanDirError = err
-					}
+					scanDirErr.set(err)
+					cancel()
 					return
 				}
 			}
@@ -331,32 +363,34 @@ func (s *Scanner) scanMediaDirs(ctx context.Context) error {
 				return err
 			}
 			select {
-			case <-ctx.Done():
+			case <-scanCtx.Done():
 				return filepath.SkipAll
 			default:
 			}
 			if !d.IsDir() {
 				return nil
 			}
-			if scanDirError != nil {
+			if scanDirErr.get() != nil {
 				return filepath.SkipAll
 			}
-			if !s.conf.ScanHidden && d.Name()[0] == '.' {
+			if !s.conf.ScanHidden && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
 			if !dirsClosed {
-				dirs <- dir{
+				select {
+				case dirs <- dir{
 					changed:       parentChanged || s.checkIfChangedByPath(path),
-					path:          path,
-					musicFolderId: musicDir.ID,
+						path:          path,
+						musicFolderId: musicDir.ID,
+					}:
+				case <-scanCtx.Done():
+					return filepath.SkipAll
 				}
 			}
 			return nil
 		})
-		if err != nil {
-			if !errors.Is(err, filepath.SkipDir) && !errors.Is(err, filepath.SkipAll) {
-				return fmt.Errorf("walk media dir: %w", err)
-			}
+		if err != nil && !errors.Is(err, filepath.SkipDir) && !errors.Is(err, filepath.SkipAll) {
+			return fmt.Errorf("walk media dir: %w", err)
 		}
 	}
 
@@ -364,11 +398,10 @@ func (s *Scanner) scanMediaDirs(ctx context.Context) error {
 	dirsClosed = true
 	waitGroup.Wait()
 
-	if scanDirError != nil {
-		return fmt.Errorf("scan media files in dir: %w", scanDirError)
+	if err := scanDirErr.get(); err != nil {
+		return fmt.Errorf("scan media files in dir: %w", err)
 	}
-
-	return nil
+	return scanCtx.Err()
 }
 
 // modified version of filepath.WalkDir
@@ -466,7 +499,7 @@ findCoverLoop:
 		default:
 		}
 
-		err := s.processFile(filepath.Join(dir, e.Name()), cover, prioritizeEmbedded, changed, musicFolderId)
+		err := s.processFile(ctx, filepath.Join(dir, e.Name()), cover, prioritizeEmbedded, changed, musicFolderId)
 		if errors.Is(err, errNotAMediaFile) {
 			continue
 		}
@@ -479,7 +512,7 @@ findCoverLoop:
 
 var errNotAMediaFile = errors.New("not a media file")
 
-func (s *Scanner) processFile(path string, cover *string, prioritizeEmbeddedCover, parentDirChanged bool, musicFolderId int) error {
+func (s *Scanner) processFile(ctx context.Context, path string, cover *string, prioritizeEmbeddedCover, parentDirChanged bool, musicFolderId int) error {
 	ext := filepath.Ext(path)
 	if !strings.HasPrefix(mime.TypeByExtension(ext), "audio/") {
 		return errNotAMediaFile
@@ -571,8 +604,10 @@ func (s *Scanner) processFile(path string, cover *string, prioritizeEmbeddedCove
 
 	albumVersion := readSingleTagFirstOptional(tags, "ALBUMVERSION", "VERSION")
 
-	if !s.songQueueClosed {
-		s.songQueue <- &mediaFile{
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case s.songQueue <- &mediaFile{
 			id:                  songID,
 			path:                path,
 			size:                info.Size(),
@@ -609,7 +644,7 @@ func (s *Scanner) processFile(path string, cover *string, prioritizeEmbeddedCove
 			lyrics:              lyrics,
 			albumVersion:        albumVersion,
 			musicFolderID:       musicFolderId,
-		}
+		}:
 	}
 
 	return nil
