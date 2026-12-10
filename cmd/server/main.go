@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -77,44 +77,60 @@ func run(conf config.Config) error {
 	}
 
 	lBrainz := listenbrainz.New(db, conf)
-	defer lBrainz.Close()
-
 	audioDB := theaudiodb.New(conf.TheAudioDBApiKey)
 
-	refreshCtx, cancelRefresh := context.WithCancel(context.Background())
+	handler, err := handlers.New(conf, db, mediaScanner, lBrainz, audioDB, transcoder, transcodeCache, coverCache)
+	if err != nil {
+		return fmt.Errorf("create handler: %w", err)
+	}
+	defer handler.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	backgroundCtx, cancelBackground := context.WithCancel(ctx)
+
 	var backgroundWG sync.WaitGroup
 	backgroundWG.Add(1)
-	defer func() {
-		cancelRefresh()
-		backgroundWG.Wait()
-	}()
-
 	go func() {
 		defer backgroundWG.Done()
-		scanErr := mediaScanner.Scan(db, false)
+
+		scanErr := mediaScanner.ScanContext(backgroundCtx, db, false)
 		if scanErr != nil {
-			log.Errorf("scan media: %s", scanErr)
-		} else if conf.TheAudioDBAutoRefreshArtistCovers {
+			if !errors.Is(scanErr, context.Canceled) {
+				log.Errorf("scan media: %s", scanErr)
+			}
+			return
+		}
+		if backgroundCtx.Err() != nil {
+			return
+		}
+
+		if conf.TheAudioDBAutoRefreshArtistCovers {
 			log.Info("Starting automatic TheAudioDB artist cover refresh...")
 			backgroundWG.Add(1)
 			go func() {
 				defer backgroundWG.Done()
-				artistcovers.RunPeriodicRefresh(refreshCtx, db, conf, audioDB, coverCache)
+				artistcovers.RunPeriodicRefresh(backgroundCtx, db, conf, audioDB, coverCache)
 			}()
 		} else {
 			log.Info("Automatic TheAudioDB artist cover refresh is disabled by configuration.")
 		}
-		lBrainz.StartPeriodicSync(3 * time.Hour)
+
+		if backgroundCtx.Err() == nil {
+			lBrainz.StartPeriodicSync(3 * time.Hour)
+		}
 	}()
 
-	handler, err := handlers.New(conf, db, mediaScanner, lBrainz, audioDB, transcoder, transcodeCache, coverCache)
-	defer handler.Close()
-	if err != nil {
-		return fmt.Errorf("create handler: %s", err)
-	}
+	// Cancel background work and join every goroutine before deferred cache and
+	// database closes run. The initial scan is counted before this wait begins;
+	// child work is added while that parent task is still counted.
+	defer func() {
+		cancelBackground()
+		_ = lBrainz.Close()
+		backgroundWG.Wait()
+	}()
 
 	addr := conf.ListenAddr
-
 	server := http.Server{
 		Addr:     addr,
 		Handler:  handler,
@@ -133,34 +149,43 @@ func run(conf config.Config) error {
 		},
 	}
 
-	closed := make(chan struct{})
+	serverErr := make(chan error, 1)
 	go func() {
-		sigint := make(chan os.Signal, 1)
-		signal.Notify(sigint, syscall.SIGINT, syscall.SIGTERM)
-		<-sigint
-		timeout, cancelTimeout := context.WithTimeout(context.Background(), 5*time.Second)
-		log.Info("Shutting down...")
-		cancelRefresh()
-		if lBrainz != nil {
-			_ = lBrainz.Close()
-		}
-		err = server.Shutdown(timeout)
-		if err != nil {
-			log.Errorf("shutdown: %s", err)
-		}
-		cancelTimeout()
-		close(closed)
+		serverErr <- server.ListenAndServe()
 	}()
 
 	log.Infof("Listening on http://%s...", addr)
-	err = server.ListenAndServe()
-	if errors.Is(err, http.ErrServerClosed) {
-		err = nil
+	select {
+	case <-ctx.Done():
+		log.Info("Shutting down...")
+		cancelBackground()
+
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownErr := server.Shutdown(shutdownCtx)
+		cancelShutdown()
+		if shutdownErr != nil {
+			log.Errorf("shutdown: %s", shutdownErr)
+			_ = server.Close()
+		}
+
+		serveErr := <-serverErr
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			return fmt.Errorf("serve: %w", serveErr)
+		}
+		if shutdownErr != nil {
+			return fmt.Errorf("shutdown: %w", shutdownErr)
+		}
+		return nil
+
+	case serveErr := <-serverErr:
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			return nil
+		}
+		if serveErr != nil {
+			return fmt.Errorf("serve: %w", serveErr)
+		}
+		return nil
 	}
-	if err == nil {
-		<-closed
-	}
-	return err
 }
 
 func main() {
