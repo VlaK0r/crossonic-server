@@ -98,29 +98,43 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 
 	updateSongFiles := make(chan *song, updateSongFilesWorkerCount)
 	var updateSongFilesWait sync.WaitGroup
-	var updateSongFilesErr error
+	var updateSongFilesErr firstError
+	var closeQueueOnce sync.Once
+	closeUpdateSongFiles := func() {
+		closeQueueOnce.Do(func() {
+			close(updateSongFiles)
+		})
+	}
+
+	// Always stop and join file-update workers, including when a batch write
+	// fails. This prevents workers from outliving the scan transaction.
+	defer func() {
+		closeUpdateSongFiles()
+		updateSongFilesWait.Wait()
+	}()
+
 	for range updateSongFilesWorkerCount {
 		updateSongFilesWait.Add(1)
 		go func() {
 			defer updateSongFilesWait.Done()
 			for song := range updateSongFiles {
-				// store id
-				err := s.setCrossonicID(song.path, *song.id)
-				if err != nil {
-					if updateSongFilesErr == nil {
-						updateSongFilesErr = fmt.Errorf("write crossonic id to file: %w", err)
-					}
-					return
+				// After the first error, keep draining the channel so the producer
+				// cannot block while the scan is being cancelled.
+				if updateSongFilesErr.get() != nil {
+					continue
 				}
 
-				// clear cache
+				if err := s.setCrossonicID(song.path, *song.id); err != nil {
+					updateSongFilesErr.set(fmt.Errorf("write crossonic id to file: %w", err))
+					continue
+				}
+
 				if song.lastModified.After(s.lastScan) {
 					for _, key := range s.transcodeCache.Keys() {
 						if strings.HasPrefix(key, *song.id) {
-							err = s.transcodeCache.DeleteObject(key)
-							if err != nil {
-								updateSongFilesErr = fmt.Errorf("clear cache for song %s: %w", *song.id, err)
-								return
+							if err := s.transcodeCache.DeleteObject(key); err != nil {
+								updateSongFilesErr.set(fmt.Errorf("clear cache for song %s: %w", *song.id, err))
+								break
 							}
 						}
 					}
@@ -130,29 +144,29 @@ func (s *Scanner) runSaveSongsLoop(ctx context.Context) error {
 	}
 
 	for song := range s.songQueue {
-		if updateSongFilesErr != nil {
-			break
+		if updateSongFilesErr.get() != nil {
+			// Keep draining songQueue until the scanner closes it. The scan
+			// producer may otherwise block on a full channel during shutdown.
+			continue
 		}
 		songs = append(songs, song)
 		if len(songs) == songQueueBatchSize {
-			err := s.createOrUpdateSongs(ctx, songs, updateSongFiles)
-			if err != nil {
+			if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
 				return fmt.Errorf("create or update songs: %w", err)
 			}
 			songs = songs[:0]
 		}
 	}
 
-	if updateSongFilesErr == nil {
-		err := s.createOrUpdateSongs(ctx, songs, updateSongFiles)
-		if err != nil {
+	if updateSongFilesErr.get() == nil {
+		if err := s.createOrUpdateSongs(ctx, songs, updateSongFiles); err != nil {
 			return fmt.Errorf("create or update songs: %w", err)
 		}
 	}
 
-	close(updateSongFiles)
+	closeUpdateSongFiles()
 	updateSongFilesWait.Wait()
-	return updateSongFilesErr
+	return updateSongFilesErr.get()
 }
 
 func (s *Scanner) createOrUpdateSongs(ctx context.Context, mediaFiles []*mediaFile, updateSongFiles chan<- *song) error {
