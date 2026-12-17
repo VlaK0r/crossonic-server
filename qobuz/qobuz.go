@@ -421,8 +421,17 @@ func parseReview(body []byte) (*Review, error) {
 }
 
 func stripCopyright(value string) string {
-	if index := strings.LastIndex(value, "©"); index >= 0 {
-		value = strings.TrimSpace(value[:index])
+	value = strings.TrimSpace(value)
+	// Keep the reviewer's attribution while removing Qobuz/TiVo's suffix.
+	if strings.HasSuffix(strings.ToLower(value), "/tivo") {
+		value = strings.TrimSpace(value[:len(value)-len("/TiVo")])
+	}
+	// Some reviews only carry the generic TiVo marker.
+	if strings.EqualFold(value, "© TiVo") {
+		return ""
+	}
+	if strings.HasSuffix(strings.ToLower(value), "© tivo") {
+		value = strings.TrimSpace(strings.TrimSuffix(value, value[len(value)-len("© TiVo"):]))
 	}
 	return value
 }
