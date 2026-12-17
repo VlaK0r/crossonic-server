@@ -19,6 +19,9 @@ import (
 
 const keepExternalInfoFor = 30 * 24 * time.Hour
 
+// Refresh metadata cached before the Qobuz/Russian-description provider update once.
+var externalInfoCacheRefreshCutoff = time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+
 func (h *Handler) handleGetMusicFolders(w http.ResponseWriter, r *http.Request) {
 	q := getQuery(w, r)
 
@@ -272,7 +275,7 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 	if info.LastFMURL != nil {
 		info.Updated = nil
 	}
-	if info.Updated != nil && time.Since(*info.Updated) > keepExternalInfoFor {
+	if info.Updated != nil && (info.Updated.Before(externalInfoCacheRefreshCutoff) || time.Since(*info.Updated) > keepExternalInfoFor) {
 		info.Updated = nil
 	}
 
