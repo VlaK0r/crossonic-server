@@ -91,7 +91,7 @@ func (c *Client) GetAlbumReview(ctx context.Context, album string, artists []str
 			if normalize(result.Name) != normalize(album) {
 				continue
 			}
-			result.Score = countArtistMatches(result.URL, artists)
+			result.Score = countArtistMatches(album, result.URL, artists)
 			if _, exists := byURL[result.URL]; !exists {
 				byURL[result.URL] = result
 			} else if result.Score > byURL[result.URL].Score {
@@ -487,7 +487,7 @@ func isQobuzHost(host string) bool {
 	return host == "www.qobuz.com" || host == "qobuz.com"
 }
 
-func countArtistMatches(rawURL string, artists []string) int {
+func countArtistMatches(album, rawURL string, artists []string) int {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return 0
@@ -501,6 +501,7 @@ func countArtistMatches(rawURL string, artists []string) int {
 		return 0
 	}
 
+	albumKey := normalize(album)
 	matches := 0
 	seen := make(map[string]struct{}, len(artists))
 	for _, artist := range artists {
@@ -512,6 +513,11 @@ func countArtistMatches(rawURL string, artists []string) int {
 			continue
 		}
 		seen[key] = struct{}{}
+		// An artist name repeated in the album title is not useful for
+		// distinguishing different recordings of the same work.
+		if albumKey != "" && strings.Contains(albumKey, key) {
+			continue
+		}
 		if strings.Contains(slug, key) {
 			matches++
 		}
