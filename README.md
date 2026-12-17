@@ -49,7 +49,9 @@ the editorial review from the album page, and appends the Qobuz page URL to the 
 The integration uses Qobuz website HTML and does not call its private API.
 
 Qobuz reviews are preferred when available. If an album page or editorial review cannot be found,
-the server falls back to TheAudioDB. Without `QOBUZ_COOKIE`, album descriptions continue to use
+the server falls back to TheAudioDB. TheAudioDB Russian album descriptions and artist biographies
+(`strDescriptionRU` and `strBiographyRU`) are preferred when present, with the existing description
+and English text used as fallbacks. Without `QOBUZ_COOKIE`, album descriptions continue to use
 TheAudioDB only. The session cookie is secret, can expire, and must be supplied through the server's
 environment or secret manager; do not commit it to the repository. Album information, including
 successful lookups and confirmed misses, is cached for 30 days.
