@@ -40,7 +40,6 @@ Follow the [installation guide](https://crossonic.org/server/install).
 TheAudioDB's free API key is used by default. Override it with `THEAUDIODB_API_KEY` when needed. The free API is limited to 30 requests per minute.
 
 
-
 ### Qobuz album reviews
 
 Set `QOBUZ_COOKIE` to the value of the `Cookie` request header from an authenticated Qobuz website session.
@@ -53,8 +52,9 @@ the server falls back to TheAudioDB. TheAudioDB Russian album descriptions and a
 (`strDescriptionRU` and `strBiographyRU`) are preferred when present, with the existing description
 and English text used as fallbacks. Without `QOBUZ_COOKIE`, album descriptions continue to use
 TheAudioDB only. The session cookie is secret, can expire, and must be supplied through the server's
-environment or secret manager; do not commit it to the repository. Album information, including
-successful lookups and confirmed misses, is cached for 30 days.
+environment or secret manager; do not commit it to the repository. Existing external metadata cached
+before this update is refreshed once; subsequent successful lookups and confirmed misses are cached
+for 30 days.
 
 ### Automatic artist cover refresh
 
