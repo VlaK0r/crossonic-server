@@ -39,10 +39,11 @@ type Review struct {
 }
 
 type searchResult struct {
-	Position int
-	Name     string
-	URL      string
-	Score    int
+	Position   int
+	Name       string
+	URL        string
+	Score      int
+	TitleScore int
 }
 
 // New creates a Qobuz website client. An empty cookie disables the integration.
@@ -77,49 +78,22 @@ func (c *Client) GetAlbumReview(ctx context.Context, album string, artists []str
 	}
 
 	queries := buildSearchQueries(album, artists)
-	byURL := make(map[string]searchResult)
+	var results []searchResult
 	var lastErr error
 
+	// Search every query before choosing a result. A broad query can find a
+	// better album match than the first artist-heavy query, especially for
+	// classical compilations with several credited artists.
 	for _, query := range queries {
-		results, err := c.search(ctx, query)
+		queryResults, err := c.search(ctx, query)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-
-		for _, result := range results {
-			if normalize(result.Name) != normalize(album) {
-				continue
-			}
-			result.Score = countArtistMatches(album, result.URL, artists)
-			if _, exists := byURL[result.URL]; !exists {
-				byURL[result.URL] = result
-			} else if result.Score > byURL[result.URL].Score {
-				byURL[result.URL] = result
-			}
-		}
-
-		// Once a title-exact result also matches at least one credited artist,
-		// broader searches are unlikely to improve the match.
-		for _, result := range byURL {
-			if result.Score > 0 {
-				goto candidatesReady
-			}
-		}
+		results = append(results, queryResults...)
 	}
 
-candidatesReady:
-	candidates := make([]searchResult, 0, len(byURL))
-	for _, result := range byURL {
-		candidates = append(candidates, result)
-	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].Score != candidates[j].Score {
-			return candidates[i].Score > candidates[j].Score
-		}
-		return candidates[i].Position < candidates[j].Position
-	})
-
+	candidates := rankSearchResults(results, album, artists)
 	for _, candidate := range candidates {
 		pageURL, err := validateAlbumURL(candidate.URL)
 		if err != nil {
@@ -138,6 +112,126 @@ candidatesReady:
 		return nil, lastErr
 	}
 	return nil, ErrNotFound
+}
+
+// rankSearchResults keeps only title-compatible Qobuz albums, removes duplicate
+// URLs across searches, and ranks candidates by artist-credit and title matches.
+func rankSearchResults(results []searchResult, album string, artists []string) []searchResult {
+	candidates := make([]searchResult, 0, len(results))
+	byURL := make(map[string]int, len(results))
+
+	for _, result := range results {
+		result.TitleScore = albumTitleMatchScore(result.Name, album)
+		if result.TitleScore == 0 {
+			continue
+		}
+		result.Score = countArtistMatches(album, result.URL, artists)
+		// A title-prefix match is intentionally weaker than an exact title.
+		// Require at least one credited-artist match before accepting it, so a
+		// different edition with the same base title is not selected by accident.
+		if result.TitleScore == 1 && result.Score == 0 {
+			continue
+		}
+
+		if index, exists := byURL[result.URL]; exists {
+			if isBetterSearchResult(result, candidates[index]) {
+				candidates[index] = result
+			}
+			continue
+		}
+		byURL[result.URL] = len(candidates)
+		candidates = append(candidates, result)
+	}
+
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].Score != candidates[j].Score {
+			return candidates[i].Score > candidates[j].Score
+		}
+		if candidates[i].TitleScore != candidates[j].TitleScore {
+			return candidates[i].TitleScore > candidates[j].TitleScore
+		}
+		if candidates[i].Position == 0 {
+			return false
+		}
+		if candidates[j].Position == 0 {
+			return true
+		}
+		return candidates[i].Position < candidates[j].Position
+	})
+	return candidates
+}
+
+func isBetterSearchResult(candidate, current searchResult) bool {
+	if candidate.Score != current.Score {
+		return candidate.Score > current.Score
+	}
+	if candidate.TitleScore != current.TitleScore {
+		return candidate.TitleScore > current.TitleScore
+	}
+	if candidate.Position == 0 {
+		return false
+	}
+	return current.Position == 0 || candidate.Position < current.Position
+}
+
+// albumTitleMatchScore accepts exact titles and titles where one is a complete
+// word-prefix of the other. The latter handles MusicBrainz release subtitles
+// that Qobuz omits (for example, "The Collectors' Edition") without accepting
+// arbitrary substring matches.
+func albumTitleMatchScore(candidate, requested string) int {
+	candidateWords := normalizedTitleWords(candidate)
+	requestedWords := normalizedTitleWords(requested)
+	if len(candidateWords) == 0 || len(requestedWords) == 0 {
+		return 0
+	}
+	if equalWords(candidateWords, requestedWords) {
+		return 2
+	}
+
+	const minPrefixWords = 3
+	if len(candidateWords) >= minPrefixWords && len(candidateWords) < len(requestedWords) &&
+		isWordPrefix(candidateWords, requestedWords) {
+		return 1
+	}
+	if len(requestedWords) >= minPrefixWords && len(requestedWords) < len(candidateWords) &&
+		isWordPrefix(requestedWords, candidateWords) {
+		return 1
+	}
+	return 0
+}
+
+func normalizedTitleWords(value string) []string {
+	var builder strings.Builder
+	for _, r := range norm.NFD.String(strings.ToLower(value)) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			builder.WriteRune(r)
+		} else {
+			builder.WriteByte(' ')
+		}
+	}
+	return strings.Fields(builder.String())
+}
+
+func equalWords(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	return isWordPrefix(left, right)
+}
+
+func isWordPrefix(prefix, words []string) bool {
+	if len(prefix) > len(words) {
+		return false
+	}
+	for i := range prefix {
+		if prefix[i] != words[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func buildSearchQueries(album string, artists []string) []string {
