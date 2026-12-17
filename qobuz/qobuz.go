@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"golang.org/x/net/html"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -448,7 +449,7 @@ func nodeText(node *html.Node) string {
 }
 
 func hasAttr(node *html.Node, key, expected string) bool {
-	return strings.EqualFold(attr(node, key), expected)
+	return strings.Contains(strings.ToLower(attr(node, key)), strings.ToLower(expected))
 }
 
 func attr(node *html.Node, key string) string {
@@ -520,7 +521,10 @@ func countArtistMatches(rawURL string, artists []string) int {
 
 func normalize(value string) string {
 	var builder strings.Builder
-	for _, r := range strings.ToLower(value) {
+	for _, r := range norm.NFD.String(strings.ToLower(value)) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			builder.WriteRune(r)
 		}
