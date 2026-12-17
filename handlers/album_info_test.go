@@ -61,6 +61,21 @@ func TestSelectAlbumDescriptionFallsBackToGenericTheAudioDB(t *testing.T) {
 	}
 }
 
+func TestSelectAlbumDescriptionPrefersGenericBeforeEnglish(t *testing.T) {
+	external := &theaudiodb.Album{
+		Description:   "Generic description",
+		DescriptionEN: "English description",
+	}
+
+	got, source := selectAlbumDescription(external, nil)
+	if got == nil || *got != "Generic description" {
+		t.Fatalf("expected generic description before English fallback, got %v", got)
+	}
+	if source != albumDescriptionTheAudioDBFallback {
+		t.Fatalf("unexpected source: %v", source)
+	}
+}
+
 func TestSelectAlbumDescriptionFallsBackToEnglishTheAudioDB(t *testing.T) {
 	external := &theaudiodb.Album{DescriptionEN: "English description"}
 
