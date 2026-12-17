@@ -47,14 +47,15 @@ The server searches the Qobuz website using the local album title and MusicBrain
 the editorial review from the album page, and appends the Qobuz page URL to the end of the description.
 The integration uses Qobuz website HTML and does not call its private API.
 
-Qobuz reviews are preferred when available. If an album page or editorial review cannot be found,
-the server falls back to TheAudioDB. TheAudioDB Russian album descriptions and artist biographies
-(`strDescriptionRU` and `strBiographyRU`) are preferred when present, with the existing description
-and English text used as fallbacks. Without `QOBUZ_COOKIE`, album descriptions continue to use
-TheAudioDB only. The session cookie is secret, can expire, and must be supplied through the server's
-environment or secret manager; do not commit it to the repository. Existing external metadata cached
-before this update is refreshed once; subsequent successful lookups and confirmed misses are cached
-for 30 days.
+For album descriptions, TheAudioDB's Russian text (`strDescriptionRU`) is preferred when present.
+Otherwise, the server uses a Qobuz editorial review when available, then falls back to TheAudioDB's
+generic description (`strDescription`) or English text (`strDescriptionEN`). Artist biographies
+prefer TheAudioDB's Russian text (`strBiographyRU`), with the existing generic and English fields
+as fallbacks. Without `QOBUZ_COOKIE`, album descriptions use TheAudioDB's Russian description when
+available, followed by its generic or English description. The session cookie is secret, can expire,
+and must be supplied through the server's environment or secret manager; do not commit it to the
+repository. Existing external metadata cached before this provider-priority change is refreshed once;
+subsequent successful lookups and confirmed misses are cached for 30 days.
 
 ### Automatic artist cover refresh
 
