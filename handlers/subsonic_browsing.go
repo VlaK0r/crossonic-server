@@ -20,7 +20,7 @@ import (
 const keepExternalInfoFor = 30 * 24 * time.Hour
 
 // Refresh metadata cached before the Qobuz/Russian-description provider update once.
-var externalInfoCacheRefreshCutoff = time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+var externalInfoCacheRefreshCutoff = time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 
 func (h *Handler) handleGetMusicFolders(w http.ResponseWriter, r *http.Request) {
 	q := getQuery(w, r)
@@ -292,68 +292,75 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		info.LastFMURL = nil
 		info.LastFMMBID = nil
 
-		var qobuzErr error
-		if h.Qobuz != nil {
-			artistNames := make([]string, 0, len(album.Artists))
-			for _, artist := range album.Artists {
-				artistNames = append(artistNames, artist.Name)
-			}
-
-			review, err := h.Qobuz.GetAlbumReview(r.Context(), album.Name, artistNames)
-			if err != nil && !errors.Is(err, qobuz.ErrNotFound) {
-				qobuzErr = err
-			} else if err == nil {
-				description := strings.TrimSpace(strings.Join([]string{
-					review.Title,
-					review.Text,
-				}, "\n\n"))
-				if description != "" {
-					description += "\n\nQobuz: " + review.URL
-					info.Description = &description
-				}
-			}
-		}
-
-		// Qobuz editorial reviews take precedence. TheAudioDB remains a fallback
-		// for albums without a Qobuz review or when Qobuz has no matching page.
-		if info.Description == nil && h.TheAudioDB != nil && len(album.Artists) > 0 {
-			external, err := h.TheAudioDB.GetAlbum(
+		// Fetch TheAudioDB first so a Russian description can take priority.
+		var externalAlbum *theaudiodb.Album
+		var audioDBErr error
+		if h.TheAudioDB != nil && len(album.Artists) > 0 {
+			externalAlbum, err = h.TheAudioDB.GetAlbum(
 				r.Context(),
 				album.Name,
 				album.Artists[0].Name,
 				album.MusicBrainzID,
 			)
-			if err != nil && !errors.Is(err, theaudiodb.ErrNotFound) {
-				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch TheAudioDB data: %w", err))
+			if err != nil {
+				if !errors.Is(err, theaudiodb.ErrNotFound) {
+					audioDBErr = err
+				}
+				externalAlbum = nil
+			}
+		}
+
+		var review *qobuz.Review
+		var qobuzErr error
+		hasRussianDescription := externalAlbum != nil &&
+			strings.TrimSpace(externalAlbum.DescriptionRU) != ""
+		if !hasRussianDescription && h.Qobuz != nil {
+			artistNames := make([]string, 0, len(album.Artists))
+			for _, artist := range album.Artists {
+				artistNames = append(artistNames, artist.Name)
+			}
+
+			review, err = h.Qobuz.GetAlbumReview(r.Context(), album.Name, artistNames)
+			if err != nil {
+				if !errors.Is(err, qobuz.ErrNotFound) {
+					qobuzErr = err
+				}
+				review = nil
+			}
+		}
+
+		var descriptionSource albumDescriptionSource
+		info.Description, descriptionSource = selectAlbumDescription(externalAlbum, review)
+		if externalAlbum != nil && externalAlbum.MusicBrainzID != "" {
+			info.LastFMMBID = &externalAlbum.MusicBrainzID
+		}
+
+		// Do not turn provider failures into cached misses. A generic TheAudioDB
+		// fallback may still be returned when Qobuz is unavailable, but it is
+		// left uncached so the Qobuz lookup can be retried on the next request.
+		if info.Description == nil {
+			if audioDBErr != nil {
+				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch TheAudioDB data: %w", audioDBErr))
 				return
 			}
-			if err == nil {
-				if description := external.DescriptionText(); description != "" {
-					info.Description = &description
-				}
-				if external.MusicBrainzID != "" {
-					info.LastFMMBID = &external.MusicBrainzID
-				}
+			if qobuzErr != nil {
+				respondErr(w, q.Format(), fmt.Errorf("get album info: fetch Qobuz review: %w", qobuzErr))
+				return
 			}
 		}
 
-		// Do not cache a Qobuz transport/authentication failure as a miss:
-		// the session cookie may need to be renewed and the lookup retried.
-		if info.Description == nil && qobuzErr != nil {
-			respondErr(w, q.Format(), fmt.Errorf("get album info: fetch Qobuz review: %w", qobuzErr))
-			return
+		if descriptionSource != albumDescriptionTheAudioDBFallback || qobuzErr == nil {
+			err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
+				Description: info.Description,
+				LastFMURL:   nil,
+				LastFMMBID:  info.LastFMMBID,
+			})
+			if err != nil {
+				respondErr(w, q.Format(), fmt.Errorf("get album info: save external album info in DB: %w", err))
+				return
+			}
 		}
 
-		// Cache both successful lookups and confirmed misses.
-		err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
-			Description: info.Description,
-			LastFMURL:   nil,
-			LastFMMBID:  info.LastFMMBID,
-		})
-		if err != nil {
-			respondErr(w, q.Format(), fmt.Errorf("get album info: save external album info in DB: %w", err))
-			return
-		}
 	}
 
 	mbid := info.MusicBrainzID
