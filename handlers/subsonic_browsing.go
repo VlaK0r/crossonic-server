@@ -11,8 +11,8 @@ import (
 
 	"github.com/juho05/crossonic-server"
 	"github.com/juho05/crossonic-server/handlers/responses"
-	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/crossonic-server/qobuz"
+	"github.com/juho05/crossonic-server/repos"
 	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/util"
 )
@@ -434,7 +434,7 @@ func (h *Handler) handleGetArtistInfo(version int) func(w http.ResponseWriter, r
 		if info.LastFMURL != nil {
 			info.Updated = nil
 		}
-		if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
+		if info.Updated != nil && time.Since(*info.Updated) > keepExternalInfoFor {
 			info.Updated = nil
 		}
 
