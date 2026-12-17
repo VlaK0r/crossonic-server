@@ -25,7 +25,7 @@ func TestGetArtistUsesMusicBrainzID(t *testing.T) {
 		if got := r.URL.Query().Get("i"); got != mbid {
 			t.Fatalf("unexpected MusicBrainz ID: %s", got)
 		}
-		_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Coldplay","strMusicBrainzID":"cc197bad-dc9c-440d-a5b5-d52ba2e14234","strArtistThumb":"https://www.theaudiodb.com/images/artist.jpg","strBiography":"Biography"}]}`))
+		_, _ = w.Write([]byte(`{"artists":[{"strArtist":"Coldplay","strMusicBrainzID":"cc197bad-dc9c-440d-a5b5-d52ba2e14234","strArtistThumb":"https://www.theaudiodb.com/images/artist.jpg","strBiographyEN":"English biography","strBiographyRU":"Русская биография"}]}`))
 	}))
 	defer server.Close()
 
@@ -34,7 +34,7 @@ func TestGetArtistUsesMusicBrainzID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetArtist returned an error: %v", err)
 	}
-	if got.Name != "Coldplay" || got.ImageURL() == "" || got.BiographyText() != "Biography" {
+	if got.Name != "Coldplay" || got.ImageURL() == "" || got.BiographyText() != "Русская биография" {
 		t.Fatalf("unexpected artist result: %#v", got)
 	}
 }
@@ -60,7 +60,7 @@ func TestGetAlbumUsesMusicBrainzID(t *testing.T) {
 		if got := r.URL.Query().Get("i"); got != mbid {
 			t.Fatalf("unexpected MusicBrainz ID: %s", got)
 		}
-		_, _ = w.Write([]byte(`{"album":[{"strAlbum":"Parachutes","strArtist":"Coldplay","strDescription":"Album notes"}]}`))
+		_, _ = w.Write([]byte(`{"album":[{"strAlbum":"Parachutes","strArtist":"Coldplay","strDescriptionEN":"English album notes","strDescriptionRU":"Русское описание альбома"}]}`))
 	}))
 	defer server.Close()
 
@@ -69,7 +69,7 @@ func TestGetAlbumUsesMusicBrainzID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAlbum returned an error: %v", err)
 	}
-	if got.DescriptionText() != "Album notes" {
+	if got.DescriptionText() != "Русское описание альбома" {
 		t.Fatalf("unexpected album result: %#v", got)
 	}
 }
@@ -137,5 +137,28 @@ func TestGetArtistFallsBackToNameSearchWhenMBIDHasNoImage(t *testing.T) {
 func TestImageURLAllowsTheAudioDBR2Host(t *testing.T) {
 	if !isAllowedImageURL("https://r2.theaudiodb.com/images/media/artist/thumb/swsxpv1526298270.jpg") {
 		t.Fatal("expected TheAudioDB R2 image host to be allowed")
+	}
+}
+
+func TestAlbumDescriptionFallsBackToEnglish(t *testing.T) {
+	album := Album{DescriptionEN: "English description"}
+	if got := album.DescriptionText(); got != "English description" {
+		t.Fatalf("expected English fallback, got %q", got)
+	}
+}
+
+func TestArtistBiographyFallsBackToEnglish(t *testing.T) {
+	artist := Artist{BiographyEN: "English biography"}
+	if got := artist.BiographyText(); got != "English biography" {
+		t.Fatalf("expected English fallback, got %q", got)
+	}
+}
+
+func TestMergeMissingArtistFieldsCopiesRussianBiography(t *testing.T) {
+	target := &Artist{Name: "Coldplay"}
+	fallback := &Artist{BiographyRU: "Русская биография"}
+	mergeMissingArtistFields(target, fallback)
+	if target.BiographyRU != "Русская биография" || target.BiographyText() != "Русская биография" {
+		t.Fatalf("Russian biography was not merged: %#v", target)
 	}
 }

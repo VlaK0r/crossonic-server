@@ -30,8 +30,9 @@ type Config struct {
 	AutoMigrate         bool
 	LogLevel            log.Severity
 	LogFile             *os.File
-	ListenBrainzURL     string
-	TheAudioDBApiKey    string
+	ListenBrainzURL                   string
+	TheAudioDBApiKey                  string
+	QobuzCookie                       string
 	TheAudioDBAutoRefreshArtistCovers bool
 	ScanHidden          bool
 	FrontendDir         string
@@ -123,6 +124,7 @@ func Load(environ []string) (Config, []error) {
 
 	config.ListenBrainzURL = loadListenBrainzURL(env)
 	config.TheAudioDBApiKey = loadTheAudioDBApiKey(env)
+	config.QobuzCookie = loadQobuzCookie(env)
 	config.TheAudioDBAutoRefreshArtistCovers, err = loadTheAudioDBAutoRefreshArtistCovers(env)
 	if err != nil {
 		errors = append(errors, err)
@@ -260,6 +262,10 @@ func loadListenBrainzURL(env environment) string {
 
 func loadTheAudioDBApiKey(env environment) string {
 	return optionalString(env, "THEAUDIODB_API_KEY", "123")
+}
+
+func loadQobuzCookie(env environment) string {
+	return optionalString(env, "QOBUZ_COOKIE", "")
 }
 
 func loadTheAudioDBAutoRefreshArtistCovers(env environment) (bool, error) {
