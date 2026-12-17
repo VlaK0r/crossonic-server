@@ -271,7 +271,7 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, q.Format(), fmt.Errorf("get album info: get info: %w", err))
 		return
 	}
-	// Data cached by the old Last.fm provider must be refreshed once.
+	// Data cached before the Russian-first provider order must be refreshed once.
 	if info.LastFMURL != nil {
 		info.Updated = nil
 	}
