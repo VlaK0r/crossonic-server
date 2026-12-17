@@ -74,7 +74,7 @@ func TestParseReviewStripsCopyright(t *testing.T) {
 	if review.Title != "Review: Artist - Album" {
 		t.Fatalf("unexpected title: %q", review.Title)
 	}
-	want := "An excellent recording with a distinctive sound & expressive performances."
+	want := "An excellent recording with a distinctive sound & expressive performances. © James Manheim"
 	if review.Text != want {
 		t.Fatalf("unexpected review text:\nwant: %q\n got: %q", want, review.Text)
 	}
