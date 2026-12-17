@@ -29,7 +29,7 @@ Follow the [installation guide](https://crossonic.org/server/install).
   - Scrobbling
   - Two-way favorites sync
   - Configurable for each user
-- Fetch artist images, artist biographies, and album descriptions from [TheAudioDB](https://www.theaudiodb.com)
+- Fetch album editorial reviews from [Qobuz](https://www.qobuz.com), with [TheAudioDB](https://www.theaudiodb.com) as a fallback; fetch artist images and biographies from TheAudioDB
 - On-the-fly transcoding and caching
   - Configurable `format=` and `maxBitRate=` parameters
   - `raw`, `mp3`, `opus`, `vorbis`
@@ -39,6 +39,20 @@ Follow the [installation guide](https://crossonic.org/server/install).
 
 TheAudioDB's free API key is used by default. Override it with `THEAUDIODB_API_KEY` when needed. The free API is limited to 30 requests per minute.
 
+
+
+### Qobuz album reviews
+
+Set `QOBUZ_COOKIE` to the value of the `Cookie` request header from an authenticated Qobuz website session.
+The server searches the Qobuz website using the local album title and MusicBrainz artist credits, extracts
+the editorial review from the album page, and appends the Qobuz page URL to the end of the description.
+The integration uses Qobuz website HTML and does not call its private API.
+
+Qobuz reviews are preferred when available. If an album page or editorial review cannot be found,
+the server falls back to TheAudioDB. Without `QOBUZ_COOKIE`, album descriptions continue to use
+TheAudioDB only. The session cookie is secret, can expire, and must be supplied through the server's
+environment or secret manager; do not commit it to the repository. Album information, including
+successful lookups and confirmed misses, is cached for 30 days.
 
 ### Automatic artist cover refresh
 
