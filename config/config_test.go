@@ -35,6 +35,7 @@ func TestLoad(t *testing.T) {
 		LogLevel:            log.TRACE,
 		ListenBrainzURL:     "https://listenbrainz.example.com",
 		TheAudioDBApiKey:    "audiodbkeytest",
+		QobuzCookie:         "qobuz-cookie-test",
 		TheAudioDBAutoRefreshArtistCovers: true,
 		ScanHidden:          true,
 		FrontendDir:         "/test/frontend",
@@ -85,6 +86,7 @@ func TestLoad(t *testing.T) {
 		"LOG_APPEND=true",
 		"LISTENBRAINZ_URL=" + fullConfig.ListenBrainzURL,
 		"THEAUDIODB_API_KEY=" + fullConfig.TheAudioDBApiKey,
+		"QOBUZ_COOKIE=" + fullConfig.QobuzCookie,
 		"THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS=" + strconv.FormatBool(fullConfig.TheAudioDBAutoRefreshArtistCovers),
 		"SCAN_HIDDEN=" + strconv.FormatBool(fullConfig.ScanHidden),
 		"FRONTEND_DIR=" + fullConfig.FrontendDir,
@@ -139,6 +141,7 @@ func TestLoad(t *testing.T) {
 			assert.Equal(t, tt.config.LogLevel, conf.LogLevel)
 			assert.Equal(t, tt.config.ListenBrainzURL, conf.ListenBrainzURL)
 			assert.Equal(t, tt.config.TheAudioDBApiKey, conf.TheAudioDBApiKey)
+			assert.Equal(t, tt.config.QobuzCookie, conf.QobuzCookie)
 			assert.Equal(t, tt.config.TheAudioDBAutoRefreshArtistCovers, conf.TheAudioDBAutoRefreshArtistCovers)
 			assert.Equal(t, tt.config.ScanHidden, conf.ScanHidden)
 			assert.Equal(t, tt.config.FrontendDir, conf.FrontendDir)
@@ -744,5 +747,14 @@ func Test_loadTheAudioDBAutoRefreshArtistCovers(t *testing.T) {
 			})
 			assertEqualOrErr(t, "THEAUDIODB_AUTO_REFRESH_ARTIST_COVERS", tt.want, got, tt.wantErr, err)
 		})
+	}
+}
+
+func Test_loadQobuzCookie(t *testing.T) {
+	if got := loadQobuzCookie(map[string]string{}); got != "" {
+		t.Fatalf("expected empty cookie by default, got %q", got)
+	}
+	if got := loadQobuzCookie(map[string]string{"QOBUZ_COOKIE": "session-cookie"}); got != "session-cookie" {
+		t.Fatalf("unexpected cookie value: %q", got)
 	}
 }
