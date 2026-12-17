@@ -114,7 +114,7 @@ func TestBuildSearchQueriesUsesArtistCredits(t *testing.T) {
 
 func TestCountArtistMatchesNormalizesAccentsAndPunctuation(t *testing.T) {
 	pageURL := "https://www.qobuz.com/nl-nl/album/andres-segovia-giuliano-carmignola/abc123"
-	got := countArtistMatches(pageURL, []string{
+	got := countArtistMatches("A Different Album", pageURL, []string{
 		"Andrés Segovia",
 		"Giuliano Carmignola",
 		"Not On This Recording",
