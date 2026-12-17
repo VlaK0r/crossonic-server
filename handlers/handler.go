@@ -14,6 +14,7 @@ import (
 	"github.com/juho05/crossonic-server/ffmpeg"
 	"github.com/juho05/crossonic-server/listenbrainz"
 	"github.com/juho05/crossonic-server/repos"
+	"github.com/juho05/crossonic-server/qobuz"
 	"github.com/juho05/crossonic-server/scanner"
 	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/log"
@@ -25,6 +26,7 @@ type Handler struct {
 	Scanner      *scanner.Scanner
 	ListenBrainz *listenbrainz.ListenBrainz
 	TheAudioDB   *theaudiodb.Client
+	Qobuz        *qobuz.Client
 	Transcoder   *ffmpeg.Transcoder
 
 	CoverCache     *cache.Cache
@@ -54,6 +56,7 @@ func New(conf config.Config, db repos.DB, scanner *scanner.Scanner, listenBrainz
 		Scanner:         scanner,
 		ListenBrainz:    listenBrainz,
 		TheAudioDB:      audioDB,
+		Qobuz:           qobuz.New(conf.QobuzCookie),
 		Transcoder:      transcoder,
 		TranscodeCache:  transcodeCache,
 		CoverCache:      coverCache,
