@@ -12,11 +12,12 @@ import (
 	"github.com/juho05/crossonic-server"
 	"github.com/juho05/crossonic-server/handlers/responses"
 	"github.com/juho05/crossonic-server/repos"
+	"github.com/juho05/crossonic-server/qobuz"
 	"github.com/juho05/crossonic-server/theaudiodb"
 	"github.com/juho05/crossonic-server/util"
 )
 
-const keepTheAudioDBInfoFor = 30 * 24 * time.Hour
+const keepExternalInfoFor = 30 * 24 * time.Hour
 
 func (h *Handler) handleGetMusicFolders(w http.ResponseWriter, r *http.Request) {
 	q := getQuery(w, r)
@@ -271,11 +272,11 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 	if info.LastFMURL != nil {
 		info.Updated = nil
 	}
-	if info.Updated != nil && time.Since(*info.Updated) > keepTheAudioDBInfoFor {
+	if info.Updated != nil && time.Since(*info.Updated) > keepExternalInfoFor {
 		info.Updated = nil
 	}
 
-	if info.Updated == nil && h.TheAudioDB != nil {
+	if info.Updated == nil && (h.Qobuz != nil || h.TheAudioDB != nil) {
 		album, err := h.DB.Album().FindByID(r.Context(), id, q.User(), repos.IncludeAlbumInfo{
 			Artists: true,
 		})
@@ -287,7 +288,32 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 		info.Description = nil
 		info.LastFMURL = nil
 		info.LastFMMBID = nil
-		if len(album.Artists) > 0 {
+
+		var qobuzErr error
+		if h.Qobuz != nil {
+			artistNames := make([]string, 0, len(album.Artists))
+			for _, artist := range album.Artists {
+				artistNames = append(artistNames, artist.Name)
+			}
+
+			review, err := h.Qobuz.GetAlbumReview(r.Context(), album.Name, artistNames)
+			if err != nil && !errors.Is(err, qobuz.ErrNotFound) {
+				qobuzErr = err
+			} else if err == nil {
+				description := strings.TrimSpace(strings.Join([]string{
+					review.Title,
+					review.Text,
+				}, "\n\n"))
+				if description != "" {
+					description += "\n\nQobuz: " + review.URL
+					info.Description = &description
+				}
+			}
+		}
+
+		// Qobuz editorial reviews take precedence. TheAudioDB remains a fallback
+		// for albums without a Qobuz review or when Qobuz has no matching page.
+		if info.Description == nil && h.TheAudioDB != nil && len(album.Artists) > 0 {
 			external, err := h.TheAudioDB.GetAlbum(
 				r.Context(),
 				album.Name,
@@ -308,15 +334,21 @@ func (h *Handler) handleGetAlbumInfo2(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// Cache both successful lookups and misses so an unavailable description
-		// does not trigger a request every time the client opens album info.
+		// Do not cache a Qobuz transport/authentication failure as a miss:
+		// the session cookie may need to be renewed and the lookup retried.
+		if info.Description == nil && qobuzErr != nil {
+			respondErr(w, q.Format(), fmt.Errorf("get album info: fetch Qobuz review: %w", qobuzErr))
+			return
+		}
+
+		// Cache both successful lookups and confirmed misses.
 		err = h.DB.Album().SetInfo(r.Context(), id, repos.SetAlbumInfo{
 			Description: info.Description,
 			LastFMURL:   nil,
 			LastFMMBID:  info.LastFMMBID,
 		})
 		if err != nil {
-			respondErr(w, q.Format(), fmt.Errorf("get album info: save TheAudioDB data in DB: %w", err))
+			respondErr(w, q.Format(), fmt.Errorf("get album info: save external album info in DB: %w", err))
 			return
 		}
 	}
