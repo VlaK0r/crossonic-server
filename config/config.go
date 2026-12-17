@@ -30,9 +30,9 @@ type Config struct {
 	AutoMigrate         bool
 	LogLevel            log.Severity
 	LogFile             *os.File
-	ListenBrainzURL     string
-	TheAudioDBApiKey    string
-	QobuzCookie         string
+	ListenBrainzURL                   string
+	TheAudioDBApiKey                  string
+	QobuzCookie                       string
 	TheAudioDBAutoRefreshArtistCovers bool
 	ScanHidden          bool
 	FrontendDir         string
