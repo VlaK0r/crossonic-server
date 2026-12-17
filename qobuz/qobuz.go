@@ -126,6 +126,12 @@ func rankSearchResults(results []searchResult, album string, artists []string) [
 			continue
 		}
 		result.Score = countArtistMatches(album, result.URL, artists)
+		// A title-prefix match is intentionally weaker than an exact title.
+		// Require at least one credited-artist match before accepting it, so a
+		// different edition with the same base title is not selected by accident.
+		if result.TitleScore == 1 && result.Score == 0 {
+			continue
+		}
 
 		if index, exists := byURL[result.URL]; exists {
 			if isBetterSearchResult(result, candidates[index]) {
