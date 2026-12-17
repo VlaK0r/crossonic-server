@@ -437,7 +437,7 @@ func (h *Handler) handleGetArtistInfo(version int) func(w http.ResponseWriter, r
 		if info.LastFMURL != nil {
 			info.Updated = nil
 		}
-		if info.Updated != nil && time.Since(*info.Updated) > keepExternalInfoFor {
+		if info.Updated != nil && (info.Updated.Before(externalInfoCacheRefreshCutoff) || time.Since(*info.Updated) > keepExternalInfoFor) {
 			info.Updated = nil
 		}
 
