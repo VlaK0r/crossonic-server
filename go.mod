@@ -20,11 +20,10 @@ require (
 	github.com/nullism/bqb v1.7.4
 	github.com/rubenv/sql-migrate v1.8.1
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/net v0.57.0
-	golang.org/x/text v0.40.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.41.0
 	golang.org/x/crypto v0.54.0
 	golang.org/x/net v0.57.0
+	golang.org/x/text v0.40.0
 )
 
 require (
