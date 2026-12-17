@@ -129,3 +129,114 @@ func TestValidateAlbumURLRejectsOtherHosts(t *testing.T) {
 		t.Fatal("expected a non-Qobuz URL to be rejected")
 	}
 }
+
+
+func TestAlbumTitleMatchAllowsReleaseSubtitle(t *testing.T) {
+	got := albumTitleMatchScore(
+		"111 Years of Deutsche Grammophon",
+		"111 Years of Deutsche Grammophon: The Collectors’ Edition",
+	)
+	if got != 1 {
+		t.Fatalf("expected a title-prefix match, got score %d", got)
+	}
+}
+
+func TestAlbumTitleMatchKeepsWholeWordBoundaries(t *testing.T) {
+	got := albumTitleMatchScore(
+		"111 Years of Deutsche Grammophon Remastered",
+		"111 Years of Deutsche Grammophon: The Collectors’ Edition",
+	)
+	if got != 0 {
+		t.Fatalf("expected different subtitles not to match, got score %d", got)
+	}
+
+	got = albumTitleMatchScore(
+		"Years of Deutsche Grammophon",
+		"111 Years of Deutsche Grammophon: The Collectors’ Edition",
+	)
+	if got != 0 {
+		t.Fatalf("expected a non-prefix title not to match, got score %d", got)
+	}
+}
+
+func TestRankSearchResultsMatchesShorterQobuzTitleUsingArtistCredits(t *testing.T) {
+	album := "111 Years of Deutsche Grammophon: The Collectors’ Edition"
+	artists := []string{
+		"Claudio Abbado",
+		"Myung-Whun Chung",
+		"Daniel Hope",
+		"Ferdinand Leitner",
+		"Luciano Pavarotti",
+		"Andrés Segovia",
+	}
+	results := []searchResult{
+		{
+			Position: 1,
+			Name:     "111 Years of Deutsche Grammophon",
+			URL:      "https://www.qobuz.com/nl-nl/album/111-years-of-deutsche-grammophon-various-artists/0002894778167",
+		},
+		{
+			Position: 2,
+			Name:     "111 Years of Deutsche Grammophon",
+			URL:      "https://www.qobuz.com/nl-nl/album/111-years-of-deutsche-grammophon-claudio-abbado-myung-whun-chung-daniel-hope-ferdinand-leitner-luciano-pavarotti-andres-segovia/0002894778168",
+		},
+	}
+
+	got := rankSearchResults(results, album, artists)
+	if len(got) != 1 {
+		t.Fatalf("expected only the artist-compatible edition, got %d candidates", len(got))
+	}
+	if !strings.HasSuffix(got[0].URL, "/0002894778168") {
+		t.Fatalf("expected the six-artist Qobuz edition, got %q", got[0].URL)
+	}
+	if got[0].Score != len(artists) {
+		t.Fatalf("expected all %d artist credits to match, got %d", len(artists), got[0].Score)
+	}
+}
+
+func TestRankSearchResultsMatchesVariousArtistsCollectorEdition(t *testing.T) {
+	album := "111 Years of Deutsche Grammophon: The Collectors’ Edition"
+	results := []searchResult{
+		{
+			Position: 1,
+			Name:     "111 Years of Deutsche Grammophon",
+			URL:      "https://www.qobuz.com/nl-nl/album/111-years-of-deutsche-grammophon-various-artists/0002894778167",
+		},
+		{
+			Position: 2,
+			Name:     "111 Years of Deutsche Grammophon",
+			URL:      "https://www.qobuz.com/nl-nl/album/111-years-of-deutsche-grammophon-claudio-abbado-myung-whun-chung-daniel-hope-ferdinand-leitner-luciano-pavarotti-andres-segovia/0002894778168",
+		},
+	}
+
+	got := rankSearchResults(results, album, []string{"Various Artists"})
+	if len(got) != 1 {
+		t.Fatalf("expected only the Various Artists edition, got %d candidates", len(got))
+	}
+	if !strings.HasSuffix(got[0].URL, "/0002894778167") {
+		t.Fatalf("expected the Various Artists Qobuz edition, got %q", got[0].URL)
+	}
+}
+
+func TestRankSearchResultsPrefersExactTitleToUnconfirmedSubtitleMatch(t *testing.T) {
+	results := []searchResult{
+		{
+			Position: 1,
+			Name:     "A Different Album",
+			URL:      "https://www.qobuz.com/nl-nl/album/a-different-album/other",
+		},
+		{
+			Position: 2,
+			Name:     "The Three Seasons of Antonio Vivaldi",
+			URL:      "https://www.qobuz.com/nl-nl/album/the-three-seasons-of-antonio-vivaldi/valid",
+		},
+	}
+
+	got := rankSearchResults(results, "The Three Seasons of Antonio Vivaldi", []string{"Giuliano Carmignola"})
+	if len(got) != 1 {
+		t.Fatalf("expected one exact-title candidate, got %d", len(got))
+	}
+	if !strings.HasSuffix(got[0].URL, "/valid") {
+		t.Fatalf("unexpected candidate: %q", got[0].URL)
+	}
+}
