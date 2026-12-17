@@ -62,19 +62,20 @@ type Artist struct {
 	MusicBrainzID   string `json:"strMusicBrainzID"`
 	Biography       string `json:"strBiography"`
 	BiographyEN     string `json:"strBiographyEN"`
+	BiographyRU     string `json:"strBiographyRU"`
 	ArtistThumb     string `json:"strArtistThumb"`
 	ArtistWideThumb string `json:"strArtistWideThumb"`
 	ArtistFanart    string `json:"strArtistFanart"`
 }
 
 func (a Artist) BiographyText() string {
+	if text := strings.TrimSpace(a.BiographyRU); text != "" {
+		return text
+	}
 	if text := strings.TrimSpace(a.Biography); text != "" {
 		return text
 	}
-	if text := strings.TrimSpace(a.BiographyEN); text != "" {
-		return text
-	}
-	return ""
+	return strings.TrimSpace(a.BiographyEN)
 }
 
 func (a Artist) ImageURL() string {
@@ -96,11 +97,15 @@ type Album struct {
 	MusicBrainzID   string `json:"strMusicBrainzID"`
 	Description     string `json:"strDescription"`
 	DescriptionEN   string `json:"strDescriptionEN"`
+	DescriptionRU   string `json:"strDescriptionRU"`
 	Thumb           string `json:"strAlbumThumb"`
 	ThumbHQ         string `json:"strAlbumThumbHQ"`
 }
 
 func (a Album) DescriptionText() string {
+	if text := strings.TrimSpace(a.DescriptionRU); text != "" {
+		return text
+	}
 	if text := strings.TrimSpace(a.Description); text != "" {
 		return text
 	}
@@ -179,6 +184,9 @@ func mergeMissingArtistFields(target, fallback *Artist) {
 	}
 	if target.BiographyEN == "" {
 		target.BiographyEN = fallback.BiographyEN
+	}
+	if target.BiographyRU == "" {
+		target.BiographyRU = fallback.BiographyRU
 	}
 	if target.ArtistThumb == "" {
 		target.ArtistThumb = fallback.ArtistThumb
